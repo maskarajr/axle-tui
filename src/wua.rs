@@ -55,7 +55,7 @@ where
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WuaUpdateEntry {
     pub title: String,
@@ -76,12 +76,12 @@ pub struct SelectableDriver {
     pub selected: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct StagedDriverEntry {
     pub title: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, Serialize)]
 pub struct DriverScanResult {
     #[serde(default, deserialize_with = "deserialize_vec_or_single")]
     pub pending: Vec<WuaUpdateEntry>,
@@ -1052,5 +1052,30 @@ mod tests {
             &[],
             "NVIDIA firmware",
         ));
+    }
+
+    #[test]
+    fn driver_scan_result_json_round_trips() {
+        let scan = DriverScanResult {
+            pending: vec![WuaUpdateEntry {
+                title: String::from("Intel Display"),
+                update_id: String::from("id-1"),
+                max_download_size: Some(1024),
+                driver_class: Some(String::from("Display")),
+                driver_provider: Some(String::from("Intel")),
+                superseded_update_ids: vec![String::from("old-id")],
+            }],
+            staged: vec![StagedDriverEntry {
+                title: String::from("Awaiting reboot"),
+            }],
+        };
+        let json = serde_json::to_string_pretty(&scan).expect("serialize scan");
+        assert_eq!(
+            json,
+            "{\n  \"pending\": [\n    {\n      \"Title\": \"Intel Display\",\n      \"UpdateId\": \"id-1\",\n      \"MaxDownloadSize\": 1024,\n      \"DriverClass\": \"Display\",\n      \"DriverProvider\": \"Intel\",\n      \"SupersededUpdateIds\": [\n        \"old-id\"\n      ]\n    }\n  ],\n  \"staged\": [\n    {\n      \"title\": \"Awaiting reboot\"\n    }\n  ]\n}"
+        );
+        let restored: DriverScanResult = serde_json::from_str(&json).expect("deserialize scan");
+        let again = serde_json::to_string_pretty(&restored).expect("re-serialize scan");
+        assert_eq!(again, json);
     }
 }

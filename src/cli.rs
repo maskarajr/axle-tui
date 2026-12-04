@@ -1,24 +1,43 @@
+use crate::exit::{ExitStatus, from_session};
 use crate::sanitize::sanitize_terminal_text;
-use crate::wua::fetch_driver_state_blocking;
+use crate::session::{self, Job, QueueItem, Session};
+use crate::wua::{
+    DriverInstallStatus, InstallEvent, InstallTarget, fetch_driver_state_blocking,
+    stream_install_selected,
+};
 use indicatif::{ProgressBar, ProgressStyle};
 use std::error::Error;
+use std::io::{self, Write};
+use std::sync::mpsc;
+use std::thread;
 
-pub async fn run_list_mode() -> Result<(), Box<dyn Error>> {
-    let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
-            .template("{spinner:.cyan} {msg}")?,
-    );
-    pb.set_message("Scanning Microsoft Update Catalog & staged drivers...");
-    pb.enable_steady_tick(std::time::Duration::from_millis(80));
+pub async fn run_list_mode(json: bool) -> Result<ExitStatus, Box<dyn Error>> {
+    let scan_result = if json {
+        tokio::task::spawn_blocking(fetch_driver_state_blocking).await?
+    } else {
+        let pb = ProgressBar::new_spinner();
+        pb.set_style(
+            ProgressStyle::default_spinner()
+                .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+                .template("{spinner:.cyan} {msg}")?,
+        );
+        pb.set_message("Scanning Microsoft Update Catalog & staged drivers...");
+        pb.enable_steady_tick(std::time::Duration::from_millis(80));
+        let scan_result = tokio::task::spawn_blocking(fetch_driver_state_blocking).await?;
+        pb.finish_and_clear();
+        scan_result
+    };
 
-    let scan_result = tokio::task::spawn_blocking(fetch_driver_state_blocking).await?;
-    pb.finish_and_clear();
+    if json {
+        let mut stdout = io::stdout().lock();
+        serde_json::to_writer(&mut stdout, &scan_result)?;
+        stdout.write_all(b"\n")?;
+        return Ok(ExitStatus::Success);
+    }
 
     if scan_result.pending.is_empty() && scan_result.staged.is_empty() {
         println!("No pending driver updates found.");
-        return Ok(());
+        return Ok(ExitStatus::Success);
     }
 
     if !scan_result.pending.is_empty() {
@@ -55,7 +74,93 @@ pub async fn run_list_mode() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    Ok(())
+    Ok(ExitStatus::Success)
+}
+
+pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
+    eprintln!("Scanning Microsoft Update Catalog & staged drivers...");
+    let scan_result = tokio::task::spawn_blocking(fetch_driver_state_blocking).await?;
+    let selected: Vec<Job> = scan_result
+        .pending
+        .iter()
+        .map(|entry| Job {
+            update_id: entry.update_id.clone(),
+            title: entry.title.clone(),
+            max_download_size: entry.max_download_size,
+            driver_class: entry.driver_class.clone(),
+            superseded_update_ids: entry.superseded_update_ids.clone(),
+        })
+        .collect();
+    let jobs = session::plan(&selected);
+    if jobs.is_empty() {
+        eprintln!("Nothing to install.");
+        return Ok(ExitStatus::Success);
+    }
+
+    let queue: Vec<QueueItem> = jobs
+        .iter()
+        .map(|job| QueueItem {
+            update_id: job.update_id.clone(),
+            title: job.title.clone(),
+            status: DriverInstallStatus::Queued,
+            message: String::new(),
+        })
+        .collect();
+    let targets: Vec<InstallTarget> = jobs
+        .iter()
+        .map(|job| InstallTarget {
+            update_id: job.update_id.clone(),
+            title: job.title.clone(),
+            max_download_size: job.max_download_size,
+            driver_class: job.driver_class.clone(),
+        })
+        .collect();
+
+    let mut session = Session {
+        queue,
+        staged: scan_result.staged,
+        status_text: String::from("installing"),
+        finish: None,
+    };
+    let (tx, rx) = mpsc::channel();
+    let worker = thread::spawn(move || stream_install_selected(targets, tx));
+    while let Ok(event) = rx.recv() {
+        log_install_event(&event);
+        session = session::apply(&session, &event);
+    }
+    worker
+        .join()
+        .map_err(|_| String::from("install thread panicked"))?;
+    eprintln!("{}", session.status_text);
+    Ok(from_session(&session))
+}
+
+fn log_install_event(event: &InstallEvent) {
+    match event {
+        InstallEvent::ItemDownloading { index, title } => {
+            eprintln!("downloading [{index}] {title}");
+        }
+        InstallEvent::ItemInstalling { index, title } => {
+            eprintln!("installing [{index}] {title}");
+        }
+        InstallEvent::ItemFinished {
+            index,
+            title,
+            success,
+            reboot_required,
+            message,
+        } => {
+            eprintln!(
+                "finished [{index}] {title} success={success} reboot_required={reboot_required} {message}"
+            );
+        }
+        InstallEvent::AllFinished { reboot_required } => {
+            eprintln!("all finished reboot_required={reboot_required}");
+        }
+        InstallEvent::FatalError { error } => {
+            eprintln!("fatal: {error}");
+        }
+    }
 }
 
 fn truncate_title(safe_title: String) -> String {
