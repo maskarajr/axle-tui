@@ -1,0 +1,26 @@
+{
+    "version": "0.2.0",
+    "description": "A lightweight, terminal-driven Windows Driver Manager in Rust",
+    "homepage": "https://github.com/maskarajr/axle-tui",
+    "license": "MIT OR Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/maskarajr/axle-tui/releases/download/v0.2.0/axle-v0.2.0-x86_64-windows.zip",
+            "hash": "fad9b410e4715f5e4bd07f3e3a03c438155762c6cd49625875102e91baa026b8"
+        }
+    },
+    "bin": "axle-tui.exe",
+    "checkver": {
+        "github": "https://github.com/maskarajr/axle-tui"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/maskarajr/axle-tui/releases/download/v$version/axle-v$version-x86_64-windows.zip",
+                "hash": {
+                    "url": "$url.sha256"
+                }
+            }
+        }
+    }
+}
