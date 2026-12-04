@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Fixed
+
+- `--help` shows `axle-tui` instead of `driver-tui`.
+
 ## [0.2.0] - 2026-10-26
 
 ### Added
