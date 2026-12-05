@@ -45,3 +45,5 @@ axle-tui
 | 1 | One or more failures |
 | 2 | Bad usage |
 | 3 | Installs succeeded but a reboot is required |
+
+These codes apply to `--install --yes` and to leaving the interactive TUI after an install session. Quitting the TUI without installing still exits 0.
