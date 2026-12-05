@@ -11,7 +11,7 @@ mod tui;
 mod wua;
 
 #[derive(Parser, Debug)]
-#[command(name = "driver-tui", about = "TUI & CLI driver updater for Windows")]
+#[command(name = "axle-tui", about = "TUI & CLI driver updater for Windows")]
 struct CliArgs {
     /// List pending driver updates without opening the full TUI
     #[arg(short, long)]
