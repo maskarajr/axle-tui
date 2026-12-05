@@ -248,14 +248,14 @@ mod tests {
 
     #[test]
     fn empty_catalog_scan_is_success_nothing_to_install() {
-        let decision = classify_headless_scan(Ok(()), |_| true);
+        let decision = classify_headless_scan(Result::<(), &str>::Ok(()), |_| true);
         assert!(matches!(decision, HeadlessScan::Empty(_)));
         assert_eq!(headless_scan_exit(&decision), Some(ExitStatus::Success));
     }
 
     #[test]
     fn nonempty_catalog_scan_is_not_an_early_exit() {
-        let decision = classify_headless_scan(Ok(()), |_| false);
+        let decision = classify_headless_scan(Result::<(), &str>::Ok(()), |_| false);
         assert!(matches!(decision, HeadlessScan::Ready(_)));
         assert_eq!(headless_scan_exit(&decision), None);
     }
