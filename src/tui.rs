@@ -1,3 +1,4 @@
+use crate::exit::{ExitStatus, from_tui_session};
 use crate::sanitize::sanitize_terminal_text;
 use crate::session::{self, Job, QueueItem, Session};
 use crate::wua::{
@@ -143,6 +144,7 @@ fn apply_install_event(
     list_state: &mut ListState,
     state: &mut AppState,
     status_msg: &mut String,
+    last_session: &mut Option<Session>,
     event: InstallEvent,
 ) {
     record_install_event(&event);
@@ -155,9 +157,10 @@ fn apply_install_event(
         },
         &event,
     );
-    *queue = next.queue;
-    *staged_drivers = next.staged;
-    *status_msg = next.status_text;
+    *queue = next.queue.clone();
+    *staged_drivers = next.staged.clone();
+    *status_msg = next.status_text.clone();
+    *last_session = Some(next.clone());
     if let Some(finish) = next.finish {
         *state = AppState::Finished {
             reboot_required: finish.reboot_required,
@@ -179,7 +182,7 @@ fn apply_install_event(
     }
 }
 
-pub async fn run_tui() -> Result<(), Box<dyn Error>> {
+pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -193,6 +196,7 @@ pub async fn run_tui() -> Result<(), Box<dyn Error>> {
     let mut state = AppState::Scanning;
     let mut spinner_idx = 0;
     let mut status_msg = String::from("Connecting to Windows Update COM Agent...");
+    let mut last_session: Option<Session> = None;
 
     let (scan_tx, mut scan_rx) = mpsc::channel::<DriverScanResult>();
     let (event_tx, event_rx) = mpsc::channel::<InstallEvent>();
@@ -240,6 +244,7 @@ pub async fn run_tui() -> Result<(), Box<dyn Error>> {
                 &mut list_state,
                 &mut state,
                 &mut status_msg,
+                &mut last_session,
                 event,
             );
         }
@@ -716,7 +721,7 @@ pub async fn run_tui() -> Result<(), Box<dyn Error>> {
 
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    Ok(())
+    Ok(from_tui_session(last_session.as_ref()))
 }
 
 #[cfg(test)]
@@ -742,6 +747,7 @@ mod tests {
         let mut list_state = ListState::default();
         let mut state = AppState::Installing;
         let mut status_msg = String::from("installing");
+        let mut last_session = None;
         for event in events {
             apply_install_event(
                 queue,
@@ -750,6 +756,7 @@ mod tests {
                 &mut list_state,
                 &mut state,
                 &mut status_msg,
+                &mut last_session,
                 event.clone(),
             );
         }
