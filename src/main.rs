@@ -56,8 +56,7 @@ async fn run() -> Result<ExitStatus, Box<dyn Error>> {
     } else if args.list {
         cli::run_list_mode(args.json).await
     } else {
-        tui::run_tui().await?;
-        Ok(ExitStatus::Success)
+        tui::run_tui().await
     }
 }
 

@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `--help` shows `axle-tui` instead of `driver-tui`.
+- Download result code 4 is reported as a generic WUA `Failed` result, with HRESULT when present, not as an administrator requirement.
+- The interactive TUI uses the same process exit codes as headless install after a session.
 
 ## [0.2.0] - 2026-10-26
 

@@ -65,11 +65,10 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 - **Internet.** Catalog search uses the Windows Update service. Offline
   machines will not see pending catalog updates.
 - **Administrator for download and install.** A non-admin process can scan.
-  Driver `Download` then returns Windows Update result code 4 (`orcFailed`).
-  The **release** binary embeds a `requireAdministrator` manifest, so Windows
-  prompts for UAC on launch. Debug / `cargo test` builds use `asInvoker` so
-  tests can start without elevation. `cargo install --path .` produces a
-  release binary and still raises UAC.
+  Downloads and installs still need elevation. The **release** binary embeds a
+  `requireAdministrator` manifest, so Windows prompts for UAC on launch. Debug
+  / `cargo test` builds use `asInvoker` so tests can start without elevation.
+  `cargo install --path .` produces a release binary and still raises UAC.
 
 ## Install
 
@@ -258,8 +257,9 @@ reboot is required. A real install/download failure is exit 1 even if a reboot
 was also flagged. A missing or unclean finish (`Install did not finish
 cleanly.` / `No item result arrived`) is exit 1.
 
-The TUI always returns 0 from `main` after a normal quit; these codes apply to
-the CLI paths (and to a TUI launch that errors before the UI runs).
+These codes apply to `--install --yes` and to leaving the interactive TUI after
+an install session (`AllFinished` or a fatal error). Quitting the TUI without
+installing still exits 0.
 
 ## Safety
 
@@ -288,10 +288,10 @@ write no log unless `AXLE_LOG_DIR` is set.
 
 | Symptom | What the code does |
 | --- | --- |
-| Download fails with Windows Update result 4 | Non-admin (or equivalent). Message: `Download failed: Windows Update result 4 (administrator required)`. Run the release binary elevated. |
+| Download fails with result 4 | WUA `Failed`. Message: `Download failed: Failed (4)`, plus `HRESULT 0x…` when WUA returns one. Elevation is still required for a successful download. |
 | `axle: catalog scan failed: ...` | WUA search failed. Headless `--list` / `--install` exit **1**. The TUI prints the same line to stderr and shows an empty pending list. |
 | Exit 3 / "reboot is recommended" | At least one successful install needs a reboot; remaining installs were stopped. Reboot, then scan again. |
-| `Install did not finish cleanly.` / `No item result arrived` | `AllFinished` arrived without a per-item result for every queued row. Those rows are Failed; treat as exit 1 on headless install. |
+| `Install did not finish cleanly.` / `No item result arrived` | `AllFinished` arrived without a per-item result for every queued row. Those rows are Failed; `--install --yes` and quitting the TUI after that session exit **1**. |
 | `Nothing to install.` | Pending list was empty or every pending id was superseded. Exit 0. |
 | Help shows `axle-tui`, not `driver-tui` | Binary name is `axle-tui`. |
 

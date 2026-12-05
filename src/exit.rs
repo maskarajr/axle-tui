@@ -42,9 +42,17 @@ pub fn from_session(session: &Session) -> ExitStatus {
     }
 }
 
+/// Exit status after leaving the TUI. No completed install session stays 0.
+pub fn from_tui_session(session: Option<&Session>) -> ExitStatus {
+    match session {
+        Some(session) if session.finish.is_some() => from_session(session),
+        _ => ExitStatus::Success,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ExitStatus, from_session};
+    use super::{ExitStatus, from_session, from_tui_session};
     use crate::session::{Finish, QueueItem, Session};
     use crate::wua::DriverInstallStatus;
 
@@ -163,6 +171,46 @@ mod tests {
         assert_eq!(
             from_session(&session(vec![item(DriverInstallStatus::Success)], None)),
             ExitStatus::Failure
+        );
+    }
+
+    #[test]
+    fn tui_quit_without_install_is_success() {
+        assert_eq!(from_tui_session(None), ExitStatus::Success);
+        assert_eq!(
+            from_tui_session(Some(&session(
+                vec![item(DriverInstallStatus::Queued)],
+                None,
+            ))),
+            ExitStatus::Success
+        );
+    }
+
+    #[test]
+    fn tui_failed_install_session_is_exit_one() {
+        assert_eq!(
+            from_tui_session(Some(&session(
+                vec![item(DriverInstallStatus::Failed(String::from("download failed")))],
+                Some(Finish {
+                    reboot_required: false,
+                    clean: false,
+                }),
+            ))),
+            ExitStatus::Failure
+        );
+    }
+
+    #[test]
+    fn tui_reboot_required_session_is_exit_three() {
+        assert_eq!(
+            from_tui_session(Some(&session(
+                vec![item(DriverInstallStatus::Success)],
+                Some(Finish {
+                    reboot_required: true,
+                    clean: true,
+                }),
+            ))),
+            ExitStatus::RebootRequired
         );
     }
 
