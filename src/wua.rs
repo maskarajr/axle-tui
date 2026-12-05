@@ -897,7 +897,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn download_code_4_is_generic_failure() {
         let message = download_failure_message(4, None).expect("failed download");
         assert_eq!(message, "Download failed: Failed (4)");
