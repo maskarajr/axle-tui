@@ -2,7 +2,7 @@ use crate::exit::{ExitStatus, from_session};
 use crate::sanitize::sanitize_terminal_text;
 use crate::session::{self, Job, QueueItem, Session};
 use crate::wua::{
-    DriverInstallStatus, InstallEvent, InstallTarget, fetch_driver_state_blocking,
+    DriverInstallStatus, DriverScanResult, InstallEvent, InstallTarget, fetch_driver_state_com,
     stream_install_selected,
 };
 use indicatif::{ProgressBar, ProgressStyle};
@@ -11,9 +11,47 @@ use std::io::{self, Write};
 use std::sync::mpsc;
 use std::thread;
 
+#[derive(Debug, PartialEq, Eq)]
+enum HeadlessScan<T, E> {
+    Failed(E),
+    Empty(T),
+    Ready(T),
+}
+
+fn classify_headless_scan<T, E>(
+    scan: Result<T, E>,
+    is_empty: impl FnOnce(&T) -> bool,
+) -> HeadlessScan<T, E> {
+    match scan {
+        Err(err) => HeadlessScan::Failed(err),
+        Ok(value) if is_empty(&value) => HeadlessScan::Empty(value),
+        Ok(value) => HeadlessScan::Ready(value),
+    }
+}
+
+fn headless_scan_exit<T, E>(decision: &HeadlessScan<T, E>) -> Option<ExitStatus> {
+    match decision {
+        HeadlessScan::Failed(_) => Some(ExitStatus::Failure),
+        HeadlessScan::Empty(_) => Some(ExitStatus::Success),
+        HeadlessScan::Ready(_) => None,
+    }
+}
+
+fn take_headless_scan(
+    scan: windows::core::Result<DriverScanResult>,
+) -> Result<DriverScanResult, ExitStatus> {
+    match classify_headless_scan(scan, |_| false) {
+        HeadlessScan::Failed(err) => {
+            eprintln!("axle: catalog scan failed: {err}");
+            Err(ExitStatus::Failure)
+        }
+        HeadlessScan::Empty(result) | HeadlessScan::Ready(result) => Ok(result),
+    }
+}
+
 pub async fn run_list_mode(json: bool) -> Result<ExitStatus, Box<dyn Error>> {
-    let scan_result = if json {
-        tokio::task::spawn_blocking(fetch_driver_state_blocking).await?
+    let scan = if json {
+        tokio::task::spawn_blocking(fetch_driver_state_com).await?
     } else {
         let pb = ProgressBar::new_spinner();
         pb.set_style(
@@ -23,9 +61,13 @@ pub async fn run_list_mode(json: bool) -> Result<ExitStatus, Box<dyn Error>> {
         );
         pb.set_message("Scanning Microsoft Update Catalog & staged drivers...");
         pb.enable_steady_tick(std::time::Duration::from_millis(80));
-        let scan_result = tokio::task::spawn_blocking(fetch_driver_state_blocking).await?;
+        let scan = tokio::task::spawn_blocking(fetch_driver_state_com).await?;
         pb.finish_and_clear();
-        scan_result
+        scan
+    };
+    let scan_result = match take_headless_scan(scan) {
+        Ok(result) => result,
+        Err(status) => return Ok(status),
     };
 
     if json {
@@ -79,7 +121,11 @@ pub async fn run_list_mode(json: bool) -> Result<ExitStatus, Box<dyn Error>> {
 
 pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
     eprintln!("Scanning Microsoft Update Catalog & staged drivers...");
-    let scan_result = tokio::task::spawn_blocking(fetch_driver_state_blocking).await?;
+    let scan = tokio::task::spawn_blocking(fetch_driver_state_com).await?;
+    let scan_result = match take_headless_scan(scan) {
+        Ok(result) => result,
+        Err(status) => return Ok(status),
+    };
     let selected: Vec<Job> = scan_result
         .pending
         .iter()
@@ -177,7 +223,8 @@ fn truncate_title(safe_title: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::truncate_title;
+    use super::{HeadlessScan, classify_headless_scan, headless_scan_exit, truncate_title};
+    use crate::exit::ExitStatus;
 
     #[test]
     fn truncates_on_char_boundary() {
@@ -188,5 +235,28 @@ mod tests {
         assert_eq!(truncated, format!("{}...", "a".repeat(49)));
         assert!(truncated.ends_with("..."));
         assert!(!truncated.contains('\u{00E9}'));
+    }
+
+    #[test]
+    fn failed_catalog_scan_is_exit_one() {
+        let decision = classify_headless_scan(Result::<(), &str>::Err("catalog scan failed"), |_| {
+            true
+        });
+        assert!(matches!(decision, HeadlessScan::Failed(_)));
+        assert_eq!(headless_scan_exit(&decision), Some(ExitStatus::Failure));
+    }
+
+    #[test]
+    fn empty_catalog_scan_is_success_nothing_to_install() {
+        let decision = classify_headless_scan(Ok(()), |_| true);
+        assert!(matches!(decision, HeadlessScan::Empty(_)));
+        assert_eq!(headless_scan_exit(&decision), Some(ExitStatus::Success));
+    }
+
+    #[test]
+    fn nonempty_catalog_scan_is_not_an_early_exit() {
+        let decision = classify_headless_scan(Ok(()), |_| false);
+        assert!(matches!(decision, HeadlessScan::Ready(_)));
+        assert_eq!(headless_scan_exit(&decision), None);
     }
 }
