@@ -1,4 +1,4 @@
-use crate::session::{Finish, Session};
+use crate::session::{Finish, Session, INSTALL_STOPPED_FOR_REBOOT};
 use crate::wua::DriverInstallStatus;
 
 /// Process exit codes for the axle-tui CLI.
@@ -22,11 +22,16 @@ Exit codes:
   2  Bad usage
   3  Installs succeeded but a reboot is required";
 
+fn is_install_failure(status: &DriverInstallStatus) -> bool {
+    match status {
+        DriverInstallStatus::Failed(message) if message == INSTALL_STOPPED_FOR_REBOOT => false,
+        DriverInstallStatus::Failed(_) => true,
+        _ => false,
+    }
+}
+
 pub fn from_session(session: &Session) -> ExitStatus {
-    let any_failed = session
-        .queue
-        .iter()
-        .any(|item| matches!(item.status, DriverInstallStatus::Failed(_)));
+    let any_failed = session.queue.iter().any(|item| is_install_failure(&item.status));
     match session.finish.as_ref() {
         Some(Finish {
             clean: true,
@@ -94,6 +99,25 @@ mod tests {
         assert_eq!(
             from_session(&session(
                 vec![item(DriverInstallStatus::Success)],
+                Some(Finish {
+                    reboot_required: true,
+                    clean: true,
+                }),
+            )),
+            ExitStatus::RebootRequired
+        );
+    }
+
+    #[test]
+    fn reboot_halted_remaining_is_exit_three() {
+        assert_eq!(
+            from_session(&session(
+                vec![
+                    item(DriverInstallStatus::Success),
+                    item(DriverInstallStatus::Failed(String::from(
+                        crate::session::INSTALL_STOPPED_FOR_REBOOT
+                    ))),
+                ],
                 Some(Finish {
                     reboot_required: true,
                     clean: true,
