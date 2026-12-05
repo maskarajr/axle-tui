@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: maskarajr.axle-tui
+PackageVersion: 0.2.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: axle-tui.exe
+    PortableCommandAlias: axle-tui
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/maskarajr/axle-tui/releases/download/v0.2.0/axle-v0.2.0-x86_64-windows.zip
+    InstallerSha256: FAD9B410E4715F5E4BD07F3E3A03C438155762C6CD49625875102E91BAA026B8
+ManifestType: installer
+ManifestVersion: 1.28.0

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- Scoop bucket and ready-to-submit winget manifests for 0.2.0.
+
 ### Fixed
 
 - `--help` shows `axle-tui` instead of `driver-tui`.
