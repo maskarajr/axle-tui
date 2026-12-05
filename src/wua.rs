@@ -528,17 +528,37 @@ fn operation_succeeded(result_code: i32) -> bool {
     result_code == 2 || result_code == 3
 }
 
-fn download_failure_message(result_code: i32) -> Option<String> {
+fn operation_result_name(result_code: i32) -> &'static str {
+    match result_code {
+        0 => "NotStarted",
+        1 => "InProgress",
+        2 => "Succeeded",
+        3 => "SucceededWithErrors",
+        4 => "Failed",
+        5 => "Aborted",
+        _ => "Unknown",
+    }
+}
+
+fn download_failure_message(result_code: i32, hresult: Option<i32>) -> Option<String> {
     if operation_succeeded(result_code) {
-        None
-    } else if result_code == 4 {
-        Some(String::from(
-            "Download failed: Windows Update result 4 (administrator required)",
-        ))
-    } else {
-        Some(format!(
-            "Download operation failed with result code {result_code}"
-        ))
+        return None;
+    }
+    let name = operation_result_name(result_code);
+    let mut message = format!("Download failed: {name} ({result_code})");
+    if let Some(hr) = hresult {
+        message.push_str(&format!(" HRESULT 0x{:08X}", hr as u32));
+    }
+    Some(crate::sanitize::sanitize_terminal_text(&message))
+}
+
+fn download_hresult(result: &windows::Win32::System::UpdateAgent::IDownloadResult) -> Option<i32> {
+    unsafe {
+        let per_update = result
+            .GetUpdateResult(0)
+            .ok()
+            .and_then(|update| update.HResult().ok());
+        per_update.or_else(|| result.HResult().ok())
     }
 }
 
@@ -592,7 +612,7 @@ fn download_one(session: &IUpdateSession, update: &IUpdate) -> windows::core::Re
         downloader.SetUpdates(&collection)?;
         let result = downloader.Download()?;
         let code = result.ResultCode()?;
-        Ok(download_failure_message(code.0))
+        Ok(download_failure_message(code.0, download_hresult(&result)))
     }
 }
 
@@ -877,10 +897,30 @@ mod tests {
     }
 
     #[test]
-    fn download_code_4_asks_for_administrator() {
+    #[test]
+    fn download_code_4_is_generic_failure() {
+        let message = download_failure_message(4, None).expect("failed download");
+        assert_eq!(message, "Download failed: Failed (4)");
+        assert!(!message.to_ascii_lowercase().contains("admin"));
+        let with_hr = download_failure_message(4, Some(0x8007_0005u32 as i32)).expect("hr");
         assert_eq!(
-            download_failure_message(4).as_deref(),
-            Some("Download failed: Windows Update result 4 (administrator required)")
+            with_hr,
+            "Download failed: Failed (4) HRESULT 0x80070005"
+        );
+        assert!(!with_hr.to_ascii_lowercase().contains("admin"));
+        assert_eq!(
+            download_failure_message(0, None).as_deref(),
+            Some("Download failed: NotStarted (0)")
+        );
+        assert_eq!(
+            download_failure_message(1, None).as_deref(),
+            Some("Download failed: InProgress (1)")
+        );
+        assert_eq!(download_failure_message(2, None), None);
+        assert_eq!(download_failure_message(3, None), None);
+        assert_eq!(
+            download_failure_message(5, None).as_deref(),
+            Some("Download failed: Aborted (5)")
         );
     }
 
