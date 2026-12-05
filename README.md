@@ -9,7 +9,7 @@ listing and installing those updates without opening the TUI.
 
 [![CI](https://github.com/maskarajr/axle-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/maskarajr/axle-tui/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/maskarajr/axle-tui)](https://github.com/maskarajr/axle-tui/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -104,7 +104,7 @@ winget install --manifest winget/manifests/m/maskarajr/axle-tui/0.2.0
 
 GitHub Releases (tag `v*.*.*`) attach:
 
-- `axle-v{version}-x86_64-windows.zip` (`axle-tui.exe`, README, CHANGELOG, LICENSE)
+- `axle-v{version}-x86_64-windows.zip` (`axle-tui.exe`, README, CHANGELOG, LICENSE-MIT, LICENSE-APACHE)
 - `axle-v{version}-x86_64-windows.zip.sha256`
 
 Verify the archive, then extract:
@@ -305,4 +305,15 @@ be described in this README and noted under Unreleased in
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 Sameer Mukhtar.
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or
+  <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in axle-tui by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.
