@@ -9,7 +9,7 @@ Author: Sameer Mukhtar
 PackageName: axle-tui
 PackageUrl: https://github.com/maskarajr/axle-tui
 License: MIT OR Apache-2.0
-LicenseUrl: https://github.com/maskarajr/axle-tui/blob/main/LICENSE
+LicenseUrl: https://github.com/maskarajr/axle-tui/blob/main/LICENSE-MIT
 Copyright: Copyright (c) 2026 Sameer Mukhtar
 ShortDescription: A lightweight, terminal-driven Windows Driver Manager in Rust
 Description: Axle is a terminal-driven Windows Driver Manager. It uses native Windows Update Agent COM APIs to inspect, download, and install hardware driver updates. The release binary embeds a requireAdministrator manifest, so Windows prompts for UAC on launch.

@@ -2,7 +2,7 @@
 
 All notable changes to axle-tui are documented in this file.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers follow the rules in `AGENTS.md`.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `--install --yes` installs every available driver headlessly through the existing download/install queues.
 - Documented exit codes: 0 success or nothing to install, 1 one or more failures, 2 bad usage, 3 reboot required after successful installs.
 - Scoop bucket and ready-to-submit winget manifests for 0.2.0.
+
+### Changed
+
+- README rewritten as a public usage reference (TUI, CLI flags, exit codes, install paths).
+- Dual-licensed as MIT OR Apache-2.0 (`LICENSE-MIT` and `LICENSE-APACHE`).
 
 ### Fixed
 
