@@ -36,7 +36,7 @@ jobs:
           $ExePath = "target/x86_64-pc-windows-msvc/release/axle-tui.exe"
           
           # Bundle executable and key docs into a zip
-          Compress-Archive -Path $ExePath, README.md, CHANGELOG.md, LICENSE -DestinationPath $ArchiveName -Force
+          Compress-Archive -Path $ExePath, README.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE -DestinationPath $ArchiveName -Force
 
           $Version = $Tag -replace '^v', ''
           $Lines = Get-Content -Path CHANGELOG.md
