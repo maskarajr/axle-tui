@@ -26,6 +26,24 @@ A winget package (`maskarajr.axle-tui`) is prepared under `winget/manifests/` an
 # List pending drivers (headless)
 axle-tui --list
 
+# Same list as JSON on stdout (progress stays off stdout)
+axle-tui --list --json
+
+# Scan, then download/install every available driver (no TUI)
+axle-tui --install --yes
+
 # Interactive TUI (default)
 axle-tui
 ```
+
+`--json` requires `--list`. `--yes` requires `--install` (and `--install` requires `--yes`).
+
+### Exit codes
+| Code | Meaning |
+|------|---------|
+| 0 | Success, or nothing to install |
+| 1 | One or more failures |
+| 2 | Bad usage |
+| 3 | Installs succeeded but a reboot is required |
+
+These codes apply to `--install --yes` and to leaving the interactive TUI after an install session. Quitting the TUI without installing still exits 0.
