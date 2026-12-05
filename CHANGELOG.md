@@ -11,6 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `--list --json` prints the driver scan as JSON on stdout.
 - `--install --yes` installs every available driver headlessly through the existing download/install queues.
 - Documented exit codes: 0 success or nothing to install, 1 one or more failures, 2 bad usage, 3 reboot required after successful installs.
+- Scoop bucket and ready-to-submit winget manifests for 0.2.0.
+
+### Fixed
+
+- `--help` shows `axle-tui` instead of `driver-tui`.
 
 ## [0.2.0] - 2026-10-26
 

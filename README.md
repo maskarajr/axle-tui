@@ -14,6 +14,13 @@
 - **GUID-based install:** Selected drivers are installed by WUA update ID, not title alone. A selected update is dropped when another selected update lists that id as superseded.
 - **Run from source you trust:** Build failures for the Windows resource manifest (icon/UAC) abort compilation rather than silently shipping a misconfigured binary.
 
+### Install
+```powershell
+scoop bucket add axle https://github.com/maskarajr/axle-tui
+scoop install axle/axle-tui
+```
+A winget package (`maskarajr.axle-tui`) is prepared under `winget/manifests/` and pending submission to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+
 ### Usage
 ```powershell
 # List pending drivers (headless)

@@ -15,7 +15,7 @@ mod wua;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "driver-tui",
+    name = "axle-tui",
     about = "TUI & CLI driver updater for Windows",
     after_help = EXIT_HELP
 )]

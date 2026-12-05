@@ -68,6 +68,20 @@ jobs:
           echo "ARCHIVE_NAME=$ArchiveName" >> $env:GITHUB_ENV
           echo "CHECKSUM_NAME=$ArchiveName.sha256" >> $env:GITHUB_ENV
 
+      - name: Write packaging summary
+        shell: pwsh
+        run: |
+          $Tag = "${{ github.ref_name }}"
+          $Version = $Tag -replace '^v', ''
+          $Url = "https://github.com/${{ github.repository }}/releases/download/$Tag/${{ env.ARCHIVE_NAME }}"
+          $Hash = (Get-Content -Path "${{ env.CHECKSUM_NAME }}" -Raw).Split()[0]
+          @"
+          ## Packaging
+          - Version: $Version
+          - Asset URL: $Url
+          - SHA256: $Hash
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
