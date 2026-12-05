@@ -531,6 +531,10 @@ fn operation_succeeded(result_code: i32) -> bool {
 fn download_failure_message(result_code: i32) -> Option<String> {
     if operation_succeeded(result_code) {
         None
+    } else if result_code == 4 {
+        Some(String::from(
+            "Download failed: Windows Update result 4 (administrator required)",
+        ))
     } else {
         Some(format!(
             "Download operation failed with result code {result_code}"
@@ -870,6 +874,14 @@ mod tests {
         assert!(finish.reboot_required);
         assert_eq!(finish.message, "Installed successfully (reboot pending)");
         assert!(batch_reboot_required(&[finish]));
+    }
+
+    #[test]
+    fn download_code_4_asks_for_administrator() {
+        assert_eq!(
+            download_failure_message(4).as_deref(),
+            Some("Download failed: Windows Update result 4 (administrator required)")
+        );
     }
 
     #[test]
