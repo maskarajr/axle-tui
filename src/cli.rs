@@ -184,10 +184,16 @@ pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
 fn log_install_event(event: &InstallEvent) {
     match event {
         InstallEvent::ItemDownloading { index, title } => {
-            eprintln!("downloading [{index}] {title}");
+            eprintln!(
+                "downloading [{index}] {}",
+                sanitize_terminal_text(title)
+            );
         }
         InstallEvent::ItemInstalling { index, title } => {
-            eprintln!("installing [{index}] {title}");
+            eprintln!(
+                "installing [{index}] {}",
+                sanitize_terminal_text(title)
+            );
         }
         InstallEvent::ItemFinished {
             index,
@@ -197,14 +203,16 @@ fn log_install_event(event: &InstallEvent) {
             message,
         } => {
             eprintln!(
-                "finished [{index}] {title} success={success} reboot_required={reboot_required} {message}"
+                "finished [{index}] {} success={success} reboot_required={reboot_required} {}",
+                sanitize_terminal_text(title),
+                sanitize_terminal_text(message)
             );
         }
         InstallEvent::AllFinished { reboot_required } => {
             eprintln!("all finished reboot_required={reboot_required}");
         }
         InstallEvent::FatalError { error } => {
-            eprintln!("fatal: {error}");
+            eprintln!("fatal: {}", sanitize_terminal_text(error));
         }
     }
 }
