@@ -1,3 +1,4 @@
+use crate::history::{HISTORY_PAGE_SIZE, HistoryRow, RawHistoryEntry, history_rows};
 use crate::session::{DownloadSettlement, PlannedPackage, WorkQueues, install_rank};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
@@ -509,6 +510,57 @@ pub fn fetch_driver_state_blocking() -> DriverScanResult {
             DriverScanResult::default()
         }
     }
+}
+
+fn collect_raw_history(searcher: &IUpdateSearcher) -> windows::core::Result<Vec<RawHistoryEntry>> {
+    unsafe {
+        let history_count = searcher.GetTotalHistoryCount()?;
+        if history_count <= 0 {
+            return Ok(Vec::new());
+        }
+        let take = history_count.min(HISTORY_PAGE_SIZE);
+        let history = searcher.QueryHistory(0, take)?;
+        let count = history.Count()?;
+        let mut raw = Vec::new();
+        for index in 0..count {
+            let Ok(item) = history.get_Item(index) else {
+                continue;
+            };
+            let title = item
+                .Title()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            let ole_date = item.Date().unwrap_or(0.0);
+            let result_code = item.ResultCode().map(|code| code.0).unwrap_or(-1);
+            let hresult = item.HResult().unwrap_or(0);
+            let categories = history_categories(&item);
+            raw.push(RawHistoryEntry {
+                ole_date,
+                title,
+                result_code,
+                hresult,
+                categories,
+            });
+        }
+        Ok(raw)
+    }
+}
+
+pub(crate) fn fetch_driver_history_com() -> windows::core::Result<Vec<HistoryRow>> {
+    let _apartment = ComApartment::new()?;
+    unsafe {
+        let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
+        let app_id = BSTR::from("axle-tui");
+        session.SetClientApplicationID(&app_id)?;
+        let searcher = session.CreateUpdateSearcher()?;
+        searcher.SetServerSelection(ssWindowsUpdate)?;
+        let raw = collect_raw_history(&searcher)?;
+        Ok(history_rows(raw))
+    }
+}
+
+pub fn fetch_driver_history_blocking() -> Result<Vec<HistoryRow>, String> {
+    fetch_driver_history_com().map_err(|err| err.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -8,6 +8,7 @@ use std::io::Write;
 
 mod cli;
 mod exit;
+mod history;
 mod sanitize;
 mod session;
 mod tui;

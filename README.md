@@ -48,6 +48,17 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   contains `extension`, ASCII case-insensitive); same rank keeps the earlier
   plan index. A successful install that requires reboot stops further installs;
   remaining packages fail with `Install stopped because a reboot is required`.
+- **History tab.** `h` or Tab opens History. The first open (and `r` while
+  that tab is active) reads WUA `IUpdateSearcher::QueryHistory`: total count,
+  then the latest 50 events, on a background thread. Rows are kept when
+  `IUpdateHistoryEntry2::Categories` includes the Drivers category GUID
+  (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a category name containing
+  `driver` (ASCII, case-insensitive). `IUpdateHistoryEntry` has no
+  `Type='Driver'` field. Columns: local date (OLE `Date` as wall-clock time),
+  title, result (`OperationResultCode`: Succeeded, Succeeded with errors,
+  Failed, Aborted, In progress), and HRESULT hex on Failed. Loading, empty
+  (`No driver updates in Windows Update history`), and COM error states are
+  shown; COM errors do not crash the TUI. `u` or Tab returns to Updates.
 - **Progress.** The TUI shows per-item queue status (queued, downloading,
   installing, success, failed) and a progress gauge while installing. Headless
   install prints the same events to stderr.
@@ -147,15 +158,18 @@ passed.
 
 ### Interactive TUI
 
-One screen, five panels (there are no separate tabs):
+One screen, five panels. **Updates** is the default; **History** replaces the
+available-list and details panels when you press `h` or Tab.
 
 1. **Session status** — scanning, browsing, installing (inputs locked), or
-   finished.
-2. **Available driver updates** — pending catalog packages with `[ ]` / `[x]`.
-   Highlighted row is the current selection.
-3. **Driver details** — title, provider, class, and payload size (KB) for the
-   highlighted row. Missing provider shows as `Microsoft / OEM`; missing class
-   as `Hardware Extension`.
+   finished. History adds `— History` to the browsing title.
+2. **Available driver updates** (Updates tab) — pending catalog packages with
+   `[ ]` / `[x]`. Highlighted row is the current selection. **History tab** —
+   latest driver rows from Windows Update history (see Features).
+3. **Driver details** (Updates) — title, provider, class, and payload size
+   (KB) for the highlighted row. Missing provider shows as `Microsoft / OEM`;
+   missing class as `Hardware Extension`. **History details** — date, result,
+   title, and HRESULT when Failed.
 4. **Staged / reboot pending (read-only)** — drivers already waiting on a
    reboot. They are not selectable for install.
 5. **Installation queue** — live status for the current plan. Empty until you
@@ -169,15 +183,17 @@ finish you can press `r` to scan again.
 
 ### Key bindings
 
-| Key | Browsing | Installing | Finished / scanning |
-| --- | --- | --- | --- |
-| `j` / Down | Next driver | Next driver | Next driver |
-| `k` / Up | Previous driver | Previous driver | Previous driver |
-| Space | Toggle highlight | — | — |
-| `a` | Select all, or clear all if every row is selected | — | — |
-| Enter | Plan and install selected drivers | — | — |
-| `r` | Rescan catalog (clears the queue) | — | Rescan catalog (clears the queue) |
-| `q` / Esc | Quit | — | Quit |
+| Key | Updates (browsing) | History | Installing | Finished / scanning |
+| --- | --- | --- | --- | --- |
+| `h` / Tab | Open History (loads once, lazily) | Tab returns to Updates | — | Open History |
+| `u` | — | Updates tab | — | — |
+| `j` / Down | Next driver | Next history row | Next driver | Next driver (Updates) |
+| `k` / Up | Previous driver | Previous history row | Previous driver | Previous driver (Updates) |
+| Space | Toggle highlight | — | — | — |
+| `a` | Select all, or clear all if every row is selected | — | — | — |
+| Enter | Plan and install selected drivers | — | — | — |
+| `r` | Rescan catalog (clears the queue) | Reload history | — | Rescan catalog (clears the queue) |
+| `q` / Esc | Quit | Quit | — | Quit |
 
 Lists wrap from last to first. Enter does nothing if the plan is empty (nothing
 selected, or every selected id is superseded by another selected update).

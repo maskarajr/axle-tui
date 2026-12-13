@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- TUI History tab (`h` / Tab) lists recent driver updates from Windows Update history (`IUpdateSearcher::QueryHistory`, latest 50 events, Drivers category).
 - `--list --json` prints the driver scan as JSON on stdout.
 - `--install --yes` installs every available driver headlessly through the existing download/install queues.
 - Documented exit codes: 0 success or nothing to install, 1 one or more failures, 2 bad usage, 3 reboot required after successful installs.
