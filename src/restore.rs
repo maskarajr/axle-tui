@@ -9,7 +9,7 @@
 
 use windows::{
     Win32::{
-        Foundation::{BOOL, ERROR_SERVICE_DISABLED, ERROR_SUCCESS, WIN32_ERROR},
+        Foundation::{ERROR_SERVICE_DISABLED, ERROR_SUCCESS, WIN32_ERROR},
         System::{
             LibraryLoader::{GetProcAddress, LoadLibraryW},
             Restore::{
@@ -18,7 +18,7 @@ use windows::{
             },
         },
     },
-    core::{s, w},
+    core::{BOOL, s, w},
 };
 
 pub const RESTORE_DESCRIPTION: &str = "axle-tui: before driver install";
