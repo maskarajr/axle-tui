@@ -19,6 +19,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README rewritten as a public usage reference (TUI, CLI flags, exit codes, install paths).
 - Dual-licensed as MIT OR Apache-2.0 (`LICENSE-MIT` and `LICENSE-APACHE`).
 
+### Security
+
+- Bump `serde_json` to 1.0.157 (`RUSTSEC-2026-0659`, `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`).
+
 ### Fixed
 
 - `--help` shows `axle-tui` instead of `driver-tui`.
