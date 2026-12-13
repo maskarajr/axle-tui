@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- One System Restore point is created per install session (`SRSetRestorePoint`, description `axle-tui: before driver install`) before the shared download/install queue. Failure, disabled System Restore, or the 24h creation throttle is logged and shown as a warning; installs still run. `--no-restore-point` skips the call.
 - `--list --json` prints the driver scan as JSON on stdout.
 - `--install --yes` installs every available driver headlessly through the existing download/install queues.
 - Documented exit codes: 0 success or nothing to install, 1 one or more failures, 2 bad usage, 3 reboot required after successful installs.

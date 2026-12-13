@@ -8,6 +8,7 @@ use std::io::Write;
 
 mod cli;
 mod exit;
+mod restore;
 mod sanitize;
 mod session;
 mod tui;
@@ -35,6 +36,10 @@ struct CliArgs {
     /// Confirm `--install` without a prompt
     #[arg(long, requires = "install")]
     yes: bool,
+
+    /// Skip creating a System Restore point before install
+    #[arg(long)]
+    no_restore_point: bool,
 }
 
 #[tokio::main]
@@ -52,11 +57,11 @@ async fn run() -> Result<ExitStatus, Box<dyn Error>> {
     let args = CliArgs::parse();
 
     if args.install {
-        cli::run_install_yes_mode().await
+        cli::run_install_yes_mode(!args.no_restore_point).await
     } else if args.list {
         cli::run_list_mode(args.json).await
     } else {
-        tui::run_tui().await
+        tui::run_tui(!args.no_restore_point).await
     }
 }
 
@@ -105,7 +110,7 @@ fn com_install_pending_drivers() {
     assert!(!targets.is_empty(), "no pending drivers to install");
     let expected = targets.len();
     let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || wua::stream_install_selected(targets, tx));
+    let worker = std::thread::spawn(move || wua::stream_install_selected(targets, tx, true));
     let mut finished = 0usize;
     let mut all_finished = false;
     while let Ok(event) = rx.recv() {
@@ -145,6 +150,15 @@ mod cli_flag_tests {
     fn install_requires_yes() {
         let err = CliArgs::try_parse_from(["axle-tui", "--install"]).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument);
+    }
+
+    #[test]
+    fn no_restore_point_is_optional() {
+        let args = CliArgs::try_parse_from(["axle-tui", "--install", "--yes", "--no-restore-point"])
+            .expect("parse");
+        assert!(args.install);
+        assert!(args.yes);
+        assert!(args.no_restore_point);
     }
 
     #[test]

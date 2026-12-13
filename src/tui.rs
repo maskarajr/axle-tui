@@ -81,6 +81,17 @@ fn format_op_line(event: &InstallEvent) -> String {
             "{ts} FatalError index=- title=- success=false message={}",
             one_log_field(error)
         ),
+        InstallEvent::RestorePoint { sequence, warning } => {
+            let success = warning.is_none();
+            let seq = sequence
+                .map(|n| format!("sequence={n}"))
+                .unwrap_or_else(|| String::from("sequence=-"));
+            let message = warning.as_deref().unwrap_or("created");
+            format!(
+                "{ts} RestorePoint index=- title=- success={success} message={seq} {}",
+                one_log_field(message)
+            )
+        }
     }
 }
 
@@ -182,7 +193,7 @@ fn apply_install_event(
     }
 }
 
-pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
+pub async fn run_tui(create_restore: bool) -> Result<ExitStatus, Box<dyn Error>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -266,22 +277,35 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                 AppState::Scanning => (
                     SPINNER[spinner_idx],
                     Color::Yellow,
-                    "Windows Driver Manager - Scanning System...",
+                    String::from("Windows Driver Manager - Scanning System..."),
                 ),
-                AppState::Browsing => ("●", Color::Cyan, "Windows Driver Manager (WUA)"),
-                AppState::Installing => (
-                    SPINNER[spinner_idx],
-                    Color::Magenta,
-                    "Windows Driver Manager - Installing (Locked)...",
+                AppState::Browsing => (
+                    "●",
+                    Color::Cyan,
+                    String::from("Windows Driver Manager (WUA)"),
                 ),
+                AppState::Installing => {
+                    let title = if status_msg.starts_with("Restore point") {
+                        format!("Windows Driver Manager - Installing (Locked)... {status_msg}")
+                    } else {
+                        String::from("Windows Driver Manager - Installing (Locked)...")
+                    };
+                    (SPINNER[spinner_idx], Color::Magenta, title)
+                }
                 AppState::Finished { clean, .. } => {
                     if *clean {
-                        ("✔", Color::Green, "Windows Driver Manager - Completed")
+                        (
+                            "✔",
+                            Color::Green,
+                            String::from("Windows Driver Manager - Completed"),
+                        )
                     } else {
                         (
                             "✖",
                             Color::Red,
-                            "Windows Driver Manager - Install did not finish cleanly",
+                            String::from(
+                                "Windows Driver Manager - Install did not finish cleanly",
+                            ),
                         )
                     }
                 }
@@ -702,7 +726,11 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                                         state = AppState::Installing;
                                         let etx = event_tx.clone();
                                         thread::spawn(move || {
-                                            stream_install_selected(selected_targets, etx);
+                                            stream_install_selected(
+                                                selected_targets,
+                                                etx,
+                                                create_restore,
+                                            );
                                         });
                                     }
                                 }
@@ -788,6 +816,18 @@ mod tests {
         assert!(lines[0].contains("ItemDownloading"));
         assert!(lines[0].contains("index=0"));
         assert!(lines[0].contains("tiny update"));
+        let _ = apply_events(
+            &mut queue,
+            &mut staged,
+            &[InstallEvent::RestorePoint {
+                sequence: Some(42),
+                warning: None,
+            }],
+        );
+        let text = fs::read_to_string(dir.join("ops.log")).expect("ops log");
+        assert!(text.contains("RestorePoint"));
+        assert!(text.contains("sequence=42"));
+        assert!(text.contains("success=true"));
         unsafe {
             std::env::remove_var("AXLE_LOG_DIR");
         }

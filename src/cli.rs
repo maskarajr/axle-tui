@@ -119,7 +119,7 @@ pub async fn run_list_mode(json: bool) -> Result<ExitStatus, Box<dyn Error>> {
     Ok(ExitStatus::Success)
 }
 
-pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
+pub async fn run_install_yes_mode(create_restore: bool) -> Result<ExitStatus, Box<dyn Error>> {
     eprintln!("Scanning Microsoft Update Catalog & staged drivers...");
     let scan = tokio::task::spawn_blocking(fetch_driver_state_com).await?;
     let scan_result = match take_headless_scan(scan) {
@@ -169,7 +169,7 @@ pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
         finish: None,
     };
     let (tx, rx) = mpsc::channel();
-    let worker = thread::spawn(move || stream_install_selected(targets, tx));
+    let worker = thread::spawn(move || stream_install_selected(targets, tx, create_restore));
     while let Ok(event) = rx.recv() {
         log_install_event(&event);
         session = session::apply(&session, &event);
@@ -214,6 +214,21 @@ fn log_install_event(event: &InstallEvent) {
         InstallEvent::FatalError { error } => {
             eprintln!("fatal: {}", sanitize_terminal_text(error));
         }
+        InstallEvent::RestorePoint { sequence, warning } => match (sequence, warning) {
+            (_, Some(warning)) => {
+                let seq = sequence
+                    .map(|n| format!(" sequence={n}"))
+                    .unwrap_or_default();
+                eprintln!(
+                    "restore point warning:{seq} {}",
+                    sanitize_terminal_text(warning)
+                );
+            }
+            (Some(sequence), None) => {
+                eprintln!("restore point sequence={sequence}");
+            }
+            (None, None) => {}
+        },
     }
 }
 
