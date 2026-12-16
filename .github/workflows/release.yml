@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -36,7 +36,7 @@ jobs:
           $ExePath = "target/x86_64-pc-windows-msvc/release/axle-tui.exe"
           
           # Bundle executable and key docs into a zip
-          Compress-Archive -Path $ExePath, README.md, CHANGELOG.md, LICENSE -DestinationPath $ArchiveName -Force
+          Compress-Archive -Path $ExePath, README.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE -DestinationPath $ArchiveName -Force
 
           $Version = $Tag -replace '^v', ''
           $Lines = Get-Content -Path CHANGELOG.md
@@ -83,7 +83,7 @@ jobs:
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             ${{ env.ARCHIVE_NAME }}
