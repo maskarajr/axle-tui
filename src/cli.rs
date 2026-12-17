@@ -184,16 +184,10 @@ pub async fn run_install_yes_mode() -> Result<ExitStatus, Box<dyn Error>> {
 fn log_install_event(event: &InstallEvent) {
     match event {
         InstallEvent::ItemDownloading { index, title } => {
-            eprintln!(
-                "downloading [{index}] {}",
-                sanitize_terminal_text(title)
-            );
+            eprintln!("downloading [{index}] {}", sanitize_terminal_text(title));
         }
         InstallEvent::ItemInstalling { index, title } => {
-            eprintln!(
-                "installing [{index}] {}",
-                sanitize_terminal_text(title)
-            );
+            eprintln!("installing [{index}] {}", sanitize_terminal_text(title));
         }
         InstallEvent::ItemFinished {
             index,
@@ -247,9 +241,8 @@ mod tests {
 
     #[test]
     fn failed_catalog_scan_is_exit_one() {
-        let decision = classify_headless_scan(Result::<(), &str>::Err("catalog scan failed"), |_| {
-            true
-        });
+        let decision =
+            classify_headless_scan(Result::<(), &str>::Err("catalog scan failed"), |_| true);
         assert!(matches!(decision, HeadlessScan::Failed(_)));
         assert_eq!(headless_scan_exit(&decision), Some(ExitStatus::Failure));
     }

@@ -1,13 +1,17 @@
+use std::collections::HashSet;
+
 /// Windows Update "Drivers" category GUID.
 /// `IUpdateHistoryEntry` has no `Type='Driver'` field; classification is on
-/// `IUpdateHistoryEntry2::Categories`.
+/// `IUpdateHistoryEntry2::Categories` and/or a known driver `UpdateID`.
 pub(crate) const DRIVER_CATEGORY_ID: &str = "ebfc9e0a-0498-422a-a9e9-7c40d25514f7";
 
 pub const HISTORY_PAGE_SIZE: i32 = 50;
+pub const HISTORY_MAX_SCAN: i32 = 200;
 
 /// COM DATE day 0 is 1899-12-30. 1970-01-01 is 25569 days later.
 const OLE_UNIX_EPOCH: i64 = 25569;
 const SECONDS_PER_DAY: f64 = 86_400.0;
+const SECONDS_PER_DAY_I64: i64 = 86_400;
 
 /// One WUA history record before driver filtering and display mapping.
 #[derive(Debug, Clone)]
@@ -17,6 +21,17 @@ pub struct RawHistoryEntry {
     pub result_code: i32,
     pub hresult: i32,
     pub categories: Vec<(String, String)>,
+    pub update_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CivilTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +63,20 @@ pub fn is_driver_history(categories: &[(String, String)]) -> bool {
     })
 }
 
+/// Category match, or `UpdateIdentity.UpdateID` in the known driver set.
+pub fn is_driver_history_entry(
+    entry: &RawHistoryEntry,
+    known_driver_ids: &HashSet<String>,
+) -> bool {
+    if is_driver_history(&entry.categories) {
+        return true;
+    }
+    if entry.update_id.is_empty() {
+        return false;
+    }
+    known_driver_ids.contains(&entry.update_id)
+}
+
 pub fn format_history_line(row: &HistoryRow) -> String {
     match &row.hresult_hex {
         Some(hr) => format!("{}  {}  {}  {}", row.date_local, row.result, hr, row.title),
@@ -55,16 +84,46 @@ pub fn format_history_line(row: &HistoryRow) -> String {
     }
 }
 
+pub fn format_civil(civil: CivilTime) -> String {
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        civil.year, civil.month, civil.day, civil.hour, civil.minute, civil.second
+    )
+}
+
+/// OLE DATE as UTC civil time, then shift by a fixed offset (seconds east of UTC).
+pub fn format_ole_with_offset(ole: f64, offset_seconds: i32) -> Option<String> {
+    let utc = ole_to_unix_seconds(ole)?;
+    let local = utc.checked_add(i64::from(offset_seconds))?;
+    Some(format_civil(unix_seconds_to_civil(local)?))
+}
+
+pub fn format_ole_utc_suffix(ole: f64) -> Option<String> {
+    format_ole_with_offset(ole, 0).map(|stamp| format!("{stamp} UTC"))
+}
+
 /// Filter drivers, map to rows, sort newest-first by OLE DATE.
-pub fn history_rows(entries: impl IntoIterator<Item = RawHistoryEntry>) -> Vec<HistoryRow> {
+pub fn history_rows(
+    entries: impl IntoIterator<Item = RawHistoryEntry>,
+    known_driver_ids: &HashSet<String>,
+) -> Vec<HistoryRow> {
+    history_rows_formatted(entries, known_driver_ids, |ole| {
+        format_ole_with_offset(ole, 0).unwrap_or_else(|| String::from("unknown"))
+    })
+}
+
+pub fn history_rows_formatted(
+    entries: impl IntoIterator<Item = RawHistoryEntry>,
+    known_driver_ids: &HashSet<String>,
+    format_date: impl Fn(f64) -> String,
+) -> Vec<HistoryRow> {
     let mut items: Vec<(f64, HistoryRow)> = entries
         .into_iter()
-        .filter(|entry| is_driver_history(&entry.categories))
+        .filter(|entry| is_driver_history_entry(entry, known_driver_ids))
         .map(|entry| {
             let failed = entry.result_code == 4;
             let row = HistoryRow {
-                date_local: format_ole_local(entry.ole_date)
-                    .unwrap_or_else(|| String::from("unknown")),
+                date_local: format_date(entry.ole_date),
                 title: entry.title,
                 result: history_result_text(entry.result_code).to_string(),
                 hresult_hex: failed.then(|| format!("0x{:08X}", entry.hresult as u32)),
@@ -76,27 +135,37 @@ pub fn history_rows(entries: impl IntoIterator<Item = RawHistoryEntry>) -> Vec<H
     items.into_iter().map(|(_, row)| row).collect()
 }
 
-fn format_ole_local(ole: f64) -> Option<String> {
+pub fn ole_to_unix_seconds(ole: f64) -> Option<i64> {
     if !ole.is_finite() || ole < 0.0 {
         return None;
     }
     let mut day = ole.trunc() as i64;
     let mut day_seconds = (ole.fract() * SECONDS_PER_DAY).round() as i64;
-    if day_seconds >= 86_400 {
+    if day_seconds >= SECONDS_PER_DAY_I64 {
         day += 1;
         day_seconds = 0;
     }
     if day_seconds < 0 {
         return None;
     }
-    let hour = (day_seconds / 3600) as u32;
-    let minute = ((day_seconds % 3600) / 60) as u32;
-    let second = (day_seconds % 60) as u32;
     let unix_days = day.checked_sub(OLE_UNIX_EPOCH)?;
-    let (year, month, mday) = civil_from_unix_days(unix_days)?;
-    Some(format!(
-        "{year:04}-{month:02}-{mday:02} {hour:02}:{minute:02}:{second:02}"
-    ))
+    unix_days
+        .checked_mul(SECONDS_PER_DAY_I64)?
+        .checked_add(day_seconds)
+}
+
+fn unix_seconds_to_civil(secs: i64) -> Option<CivilTime> {
+    let day = secs.div_euclid(SECONDS_PER_DAY_I64);
+    let day_seconds = secs.rem_euclid(SECONDS_PER_DAY_I64);
+    let (year, month, mday) = civil_from_unix_days(day)?;
+    Some(CivilTime {
+        year,
+        month,
+        day: mday,
+        hour: (day_seconds / 3600) as u32,
+        minute: ((day_seconds % 3600) / 60) as u32,
+        second: (day_seconds % 60) as u32,
+    })
 }
 
 /// Howard Hinnant `civil_from_days` for days since 1970-01-01.
@@ -130,6 +199,7 @@ mod tests {
         code: i32,
         hr: i32,
         categories: Vec<(String, String)>,
+        update_id: &str,
     ) -> RawHistoryEntry {
         RawHistoryEntry {
             ole_date: ole,
@@ -137,11 +207,16 @@ mod tests {
             result_code: code,
             hresult: hr,
             categories,
+            update_id: update_id.to_ascii_lowercase(),
         }
     }
 
     fn drivers_cat() -> Vec<(String, String)> {
         vec![("Drivers".to_string(), DRIVER_CATEGORY_ID.to_string())]
+    }
+
+    fn none_known() -> HashSet<String> {
+        HashSet::new()
     }
 
     #[test]
@@ -171,29 +246,104 @@ mod tests {
             "other".into()
         )]));
         assert!(!is_driver_history(&[]));
-        let rows = history_rows([
-            raw(25569.0, "Intel driver in title only", 2, 0, vec![]),
-            raw(25569.0, "Security", 2, 0, vec![(
-                "Security".into(),
-                "x".into(),
-            )]),
-        ]);
+        let rows = history_rows(
+            [
+                raw(25569.0, "Intel driver in title only", 2, 0, vec![], ""),
+                raw(
+                    25569.0,
+                    "Security",
+                    2,
+                    0,
+                    vec![("Security".into(), "x".into())],
+                    "",
+                ),
+            ],
+            &none_known(),
+        );
         assert!(rows.is_empty());
     }
 
     #[test]
+    fn empty_categories_kept_when_update_id_is_known_driver() {
+        let mut known = HashSet::new();
+        known.insert("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".into());
+        let rows = history_rows(
+            [raw(
+                25569.0,
+                "SteelSeries ApS SoftwareComponent Driver Update (1.3.3.0)",
+                2,
+                0,
+                vec![],
+                "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+            )],
+            &known,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].title,
+            "SteelSeries ApS SoftwareComponent Driver Update (1.3.3.0)"
+        );
+    }
+
+    #[test]
+    fn empty_categories_dropped_when_update_id_is_unknown() {
+        let mut known = HashSet::new();
+        known.insert("11111111-2222-3333-4444-555555555555".into());
+        let rows = history_rows(
+            [raw(
+                25569.0,
+                "Microsoft Defender Antivirus",
+                2,
+                0,
+                vec![],
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            )],
+            &known,
+        );
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn category_match_kept_without_known_update_id() {
+        let rows = history_rows(
+            [raw(
+                25569.0,
+                "Lenovo System Driver Update (15.11.30.17)",
+                2,
+                0,
+                drivers_cat(),
+                "not-in-catalog",
+            )],
+            &none_known(),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Lenovo System Driver Update (15.11.30.17)");
+    }
+
+    #[test]
     fn maps_failed_hresult_and_sorts_newest_first() {
-        let rows = history_rows([
-            raw(25569.0, "older", 2, 0, drivers_cat()),
-            raw(25570.5, "newer failed", 4, 0x8007_0005u32 as i32, vec![(
-                "Drivers".into(),
-                "not-the-guid".into(),
-            )]),
-            raw(25569.25, "skipped os", 2, 0, vec![(
-                "Windows".into(),
-                "x".into(),
-            )]),
-        ]);
+        let rows = history_rows(
+            [
+                raw(25569.0, "older", 2, 0, drivers_cat(), ""),
+                raw(
+                    25570.5,
+                    "newer failed",
+                    4,
+                    0x8007_0005u32 as i32,
+                    vec![("Drivers".into(), "not-the-guid".into())],
+                    "",
+                ),
+                raw(
+                    25569.25,
+                    "skipped os",
+                    2,
+                    0,
+                    vec![("Windows".into(), "x".into())],
+                    "",
+                ),
+            ],
+            &none_known(),
+        );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, "newer failed");
         assert_eq!(rows[0].date_local, "1970-01-02 12:00:00");
@@ -210,18 +360,30 @@ mod tests {
     }
 
     #[test]
-    fn ole_epoch_and_invalid_dates() {
+    fn ole_epoch_offset_and_invalid_dates() {
         assert_eq!(
-            format_ole_local(25569.0).as_deref(),
+            format_ole_with_offset(25569.0, 0).as_deref(),
             Some("1970-01-01 00:00:00")
         );
         assert_eq!(
-            format_ole_local(44927.0).as_deref(),
+            format_ole_with_offset(44927.0, 0).as_deref(),
             Some("2023-01-01 00:00:00")
         );
-        assert_eq!(format_ole_local(f64::NAN), None);
-        assert_eq!(format_ole_local(-1.0), None);
-        let rows = history_rows([raw(f64::INFINITY, "bad date", 2, 0, drivers_cat())]);
+        let ole_0458 = 25569.0 + (4.0 * 3600.0 + 58.0 * 60.0) / SECONDS_PER_DAY;
+        assert_eq!(
+            format_ole_with_offset(ole_0458, 5 * 3600).as_deref(),
+            Some("1970-01-01 09:58:00")
+        );
+        assert_eq!(
+            format_ole_utc_suffix(ole_0458).as_deref(),
+            Some("1970-01-01 04:58:00 UTC")
+        );
+        assert_eq!(format_ole_with_offset(f64::NAN, 0), None);
+        assert_eq!(format_ole_with_offset(-1.0, 0), None);
+        let rows = history_rows(
+            [raw(f64::INFINITY, "bad date", 2, 0, drivers_cat(), "")],
+            &none_known(),
+        );
         assert_eq!(rows[0].date_local, "unknown");
     }
 }

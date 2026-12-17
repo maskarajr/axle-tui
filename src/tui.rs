@@ -1,11 +1,11 @@
 use crate::exit::{ExitStatus, from_tui_session};
-use crate::history::{HistoryRow, format_history_line};
+use crate::history::{HISTORY_MAX_SCAN, HistoryRow, format_history_line};
 use crate::sanitize::sanitize_terminal_text;
 use crate::session::{self, Job, QueueItem, Session};
 use crate::wua::{
-    DriverInstallStatus, DriverScanResult, InstallEvent, InstallTarget, SelectableDriver,
-    StagedDriverEntry, fetch_driver_history_blocking, fetch_driver_state_blocking,
-    stream_install_selected,
+    DriverHistory, DriverInstallStatus, DriverScanResult, InstallEvent, InstallTarget,
+    SelectableDriver, StagedDriverEntry, fetch_driver_history_blocking,
+    fetch_driver_state_blocking, stream_install_selected,
 };
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind},
@@ -188,7 +188,7 @@ fn history_detail_lines(state: &HistoryState, selected: Option<usize>) -> Vec<Li
     }
 }
 
-fn start_history_fetch(tx: &mpsc::Sender<Result<Vec<HistoryRow>, String>>) {
+fn start_history_fetch(tx: &mpsc::Sender<Result<DriverHistory, String>>) {
     let tx = tx.clone();
     thread::spawn(move || {
         let _ = tx.send(fetch_driver_history_blocking());
@@ -222,7 +222,7 @@ fn open_history_tab(
     tab: &mut MainTab,
     history_state: &mut HistoryState,
     status_msg: &mut String,
-    history_tx: &mpsc::Sender<Result<Vec<HistoryRow>, String>>,
+    history_tx: &mpsc::Sender<Result<DriverHistory, String>>,
 ) {
     *tab = MainTab::History;
     if matches!(history_state, HistoryState::Idle) {
@@ -323,7 +323,7 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
 
     let (scan_tx, mut scan_rx) = mpsc::channel::<DriverScanResult>();
     let (event_tx, event_rx) = mpsc::channel::<InstallEvent>();
-    let (history_tx, history_rx) = mpsc::channel::<Result<Vec<HistoryRow>, String>>();
+    let (history_tx, history_rx) = mpsc::channel::<Result<DriverHistory, String>>();
 
     // Initial unified scan
     let init_tx = scan_tx.clone();
@@ -361,17 +361,24 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
 
         while let Ok(history_result) = history_rx.try_recv() {
             match history_result {
-                Ok(rows) => {
-                    if rows.is_empty() {
+                Ok(history) => {
+                    if history.rows.is_empty() {
                         history_list_state.select(None);
                     } else {
                         history_list_state.select(Some(0));
                     }
-                    status_msg = format!(
-                        "History: {} driver update(s) from the latest Windows Update page.",
-                        rows.len()
+                    let mut msg = format!(
+                        "History: {} driver update(s) in the newest {} Windows Update event(s).",
+                        history.rows.len(),
+                        history.scanned
                     );
-                    history_state = HistoryState::Ready(rows);
+                    if let Some(warning) = &history.catalog_warning {
+                        msg.push_str(&format!(
+                            " Driver catalog search failed ({warning}); showing category matches only."
+                        ));
+                    }
+                    status_msg = msg;
+                    history_state = HistoryState::Ready(history.rows);
                 }
                 Err(err) => {
                     history_list_state.select(None);
@@ -459,7 +466,9 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
             if tab == MainTab::History {
                 let history_block = Block::default()
                     .borders(Borders::ALL)
-                    .title(" History (latest 50 Windows Update events, drivers only) ");
+                    .title(format!(
+                        " History (newest {HISTORY_MAX_SCAN} Windows Update events, drivers only) "
+                    ));
                 match &history_state {
                     HistoryState::Idle | HistoryState::Loading => {
                         let loading = Paragraph::new(format!(
@@ -1042,10 +1051,14 @@ mod tests {
         }
         let mut queue = vec![queued_item("tiny update")];
         let mut staged = Vec::new();
-        let _ = apply_events(&mut queue, &mut staged, &[InstallEvent::ItemDownloading {
-            index: 0,
-            title: "tiny update".to_string(),
-        }]);
+        let _ = apply_events(
+            &mut queue,
+            &mut staged,
+            &[InstallEvent::ItemDownloading {
+                index: 0,
+                title: "tiny update".to_string(),
+            }],
+        );
         let text = fs::read_to_string(dir.join("ops.log")).expect("ops log");
         let lines: Vec<_> = text.lines().filter(|line| !line.is_empty()).collect();
         assert_eq!(lines.len(), 1);

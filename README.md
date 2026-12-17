@@ -49,16 +49,22 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   plan index. A successful install that requires reboot stops further installs;
   remaining packages fail with `Install stopped because a reboot is required`.
 - **History tab.** `h` or Tab opens History. The first open (and `r` while
-  that tab is active) reads WUA `IUpdateSearcher::QueryHistory`: total count,
-  then the latest 50 events, on a background thread. Rows are kept when
-  `IUpdateHistoryEntry2::Categories` includes the Drivers category GUID
-  (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a category name containing
-  `driver` (ASCII, case-insensitive). `IUpdateHistoryEntry` has no
-  `Type='Driver'` field. Columns: local date (OLE `Date` as wall-clock time),
-  title, result (`OperationResultCode`: Succeeded, Succeeded with errors,
-  Failed, Aborted, In progress), and HRESULT hex on Failed. Loading, empty
-  (`No driver updates in Windows Update history`), and COM error states are
-  shown; COM errors do not crash the TUI. `u` or Tab returns to Updates.
+  that tab is active) reads WUA `IUpdateSearcher::QueryHistory` on a
+  background thread: total count, then up to 200 newest events in pages of
+  50. Rows are kept when `IUpdateHistoryEntry2::Categories` includes the
+  Drivers category GUID (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a
+  category name containing `driver` (ASCII, case-insensitive), or when
+  `UpdateIdentity.UpdateID` matches a driver from one offline
+  `IUpdateSearcher::Search("IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'")`
+  call. Titles are not used to classify. If that catalog search fails, the
+  tab keeps category matches only and reports the failure in the status
+  line. `IUpdateHistoryEntry` has no `Type='Driver'` field. Columns: local
+  date (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
+  or shown with a ` UTC` suffix if conversion fails), title, result
+  (`OperationResultCode`: Succeeded, Succeeded with errors, Failed, Aborted,
+  In progress), and HRESULT hex on Failed. Loading, empty (`No driver
+  updates in Windows Update history`), and COM error states are shown; COM
+  errors do not crash the TUI. `u` or Tab returns to Updates.
 - **Progress.** The TUI shows per-item queue status (queued, downloading,
   installing, success, failed) and a progress gauge while installing. Headless
   install prints the same events to stderr.

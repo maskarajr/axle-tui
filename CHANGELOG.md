@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- History tab keeps driver installs whose `IUpdateHistoryEntry2::Categories` is empty by matching `UpdateIdentity.UpdateID` against an offline WUA `Type='Driver'` search, pages up to 200 newest history events, and shows OLE `Date` in local time (UTC with a ` UTC` suffix if conversion fails).
 - `--help` shows `axle-tui` instead of `driver-tui`.
 - Download result code 4 is reported as a generic WUA `Failed` result, with HRESULT when present, not as an administrator requirement.
 - The interactive TUI uses the same process exit codes as headless install after a session.
