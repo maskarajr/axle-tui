@@ -1,5 +1,7 @@
 .cursor
 .audit
+__pycache__/
+*.pyc
 
 /target
 **/*.rs.bk

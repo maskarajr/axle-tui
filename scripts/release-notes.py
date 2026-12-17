@@ -59,16 +59,46 @@ def die(msg: str, code: int = 1) -> None:
     raise SystemExit(code)
 
 
-def run_git(*args: str) -> str:
+WARNINGS: list[str] = []
+
+
+def warn(msg: str) -> None:
+    WARNINGS.append(msg)
+    sys.stderr.write(f"warning: {msg}\n")
+
+
+def emit_warnings() -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path or not WARNINGS:
+        return
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("## Range warnings\n\n")
+        for w in WARNINGS:
+            fh.write(f"- {w}\n")
+        fh.write("\n")
+
+
+def run_git(*args: str, cwd: Optional[str] = None) -> str:
     r = subprocess.run(
         ["git", *args],
         check=False,
         capture_output=True,
         text=True,
+        cwd=cwd,
     )
     if r.returncode != 0:
         die(f"error: git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
+
+
+def git_ok(*args: str, cwd: Optional[str] = None) -> bool:
+    r = subprocess.run(
+        ["git", *args],
+        check=False,
+        capture_output=True,
+        cwd=cwd,
+    )
+    return r.returncode == 0
 
 
 def repo_slug() -> str:
@@ -107,22 +137,37 @@ def gh_json(path: str) -> Optional[dict]:
     return None
 
 
-def previous_tag(head: str) -> str:
+def parse_iso(ts: str) -> datetime:
+    ts = ts.strip().replace("Z", "+00:00")
+    dt = datetime.fromisoformat(ts)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def previous_tag(head: str, cwd: Optional[str] = None) -> str:
     tags = [
         t
-        for t in run_git("tag", "--list", "v[0-9]*.[0-9]*.[0-9]*", "--sort=-v:refname").splitlines()
+        for t in run_git(
+            "tag", "--list", "v[0-9]*.[0-9]*.[0-9]*", "--sort=-v:refname", cwd=cwd
+        ).splitlines()
         if t
     ]
     for tag in tags:
-        r = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", tag, head],
-            check=False,
-            capture_output=True,
-        )
-        if r.returncode == 0:
+        if git_ok("merge-base", "--is-ancestor", tag, head, cwd=cwd):
             return tag
-    die("error: no previous vX.Y.Z tag is an ancestor of HEAD")
+    die("error: no previous vX.Y.Z tag is reachable from HEAD")
     raise AssertionError
+
+
+def tag_on_first_parent(tag: str, head: str, cwd: Optional[str] = None) -> bool:
+    sha = run_git("rev-parse", f"{tag}^{{commit}}", cwd=cwd).strip()
+    listed = run_git("rev-list", "--first-parent", head, cwd=cwd).splitlines()
+    return sha in listed
+
+
+def reachable_from(commit: str, tag: str, cwd: Optional[str] = None) -> bool:
+    return git_ok("merge-base", "--is-ancestor", commit, tag, cwd=cwd)
 
 
 def parse_pr_number(subject: str) -> Optional[int]:
@@ -225,32 +270,67 @@ def fetch_pr(n: int) -> Optional[dict]:
         "title": (data.get("title") or "").strip(),
         "author": (user.get("login") or "").strip(),
         "body": data.get("body") or "",
+        "merged_at": data.get("merged_at") or "",
     }
 
 
-def collect_entries(head: str) -> list[dict]:
+def should_exclude(
+    sha: str,
+    prev: str,
+    tag_time: datetime,
+    on_fp: bool,
+    merged_at: str,
+    cwd: Optional[str],
+) -> bool:
+    if reachable_from(sha, prev, cwd=cwd):
+        return True
+    if on_fp:
+        return False
+    when = merged_at or run_git("log", "-1", "--format=%cI", sha, cwd=cwd)
+    return parse_iso(when) <= tag_time
+
+
+def collect_entries(
+    head: str,
+    cwd: Optional[str] = None,
+    fetch_pr_fn=None,
+) -> list[dict]:
+    WARNINGS.clear()
+    fetch = fetch_pr_fn or fetch_pr
     if not SAFE_REF.fullmatch(head) or ".." in head or head.startswith("-"):
         die(f"error: invalid git ref: {head}")
-    prev = previous_tag(head)
+    prev = previous_tag(head, cwd=cwd)
+    on_fp = tag_on_first_parent(prev, head, cwd=cwd)
+    tag_time = parse_iso(run_git("log", "-1", "--format=%cI", prev, cwd=cwd))
+    if not on_fp:
+        warn(
+            f"tag {prev} is reachable from {head} but not on its first-parent "
+            f"history; excluding PRs merged at or before {tag_time.isoformat()}"
+        )
+    log_range = [f"{prev}..{head}"] if on_fp else [head]
     log = run_git(
         "log",
         "--first-parent",
         "--reverse",
-        "--format=%H%x00%s",
-        f"{prev}..{head}",
+        "--format=%H%x00%s%x00%cI",
+        *log_range,
+        cwd=cwd,
     )
     entries: list[dict] = []
     seen_pr: set[int] = set()
     for line in log.splitlines():
         if not line:
             continue
-        sha, subject = line.split("\x00", 1)
+        sha, subject, cdate = line.split("\x00", 2)
         pr_n = parse_pr_number(subject)
         if pr_n is not None:
             if pr_n in seen_pr:
                 continue
             seen_pr.add(pr_n)
-            pr = fetch_pr(pr_n)
+            pr = fetch(pr_n)
+            merged_at = (pr or {}).get("merged_at") or cdate
+            if should_exclude(sha, prev, tag_time, on_fp, merged_at, cwd):
+                continue
             if pr:
                 raw = pr["title"]
                 author = pr["author"]
@@ -275,6 +355,8 @@ def collect_entries(head: str) -> list[dict]:
                     }
                 )
                 continue
+        if should_exclude(sha, prev, tag_time, on_fp, cdate, cwd):
+            continue
         group, title, _ = strip_conv(subject)
         if group == "SKIP":
             continue
@@ -368,6 +450,7 @@ def main() -> None:
         print(bumped)
         return
     version = args.section or bumped
+    emit_warnings()
     text = render_section(version, entries)
     sys.stdout.write(text)
 

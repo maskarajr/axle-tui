@@ -1,5 +1,5 @@
 # Grouping / 0.x bump contract (notes are rendered by scripts/release-notes.py
-# from first-parent merged PRs, not per commit).
+# from first-parent merged PRs since the highest reachable tag, not per commit).
 # https://git-cliff.org/docs/configuration
 
 [changelog]

@@ -35,8 +35,12 @@ Override with the workflow `version` input (`1.2.3`, no `v`).
 Feature PRs do **not** edit CHANGELOG. One entry per merged PR (title,
 `(#N)`, `@author`), grouped by conventional type. Dependabot / dependency
 bumps go under Dependencies. Commits that reached `main` without a PR use
-their subject. Skip `chore(release)` PRs. The first 0.3.0 prepare keeps leftover
-hand-written `## [Unreleased]` bullets under **Previously documented**.
+their subject. Skip `chore(release)` PRs. Previous tag is the highest semver
+tag reachable from HEAD. PRs whose merge commit is reachable from that tag
+are excluded. If the tag is not on HEAD's first-parent line, PRs merged at
+or before the tag's commit date are excluded and the job warns. The first
+0.3.0 prepare keeps leftover hand-written `## [Unreleased]` bullets under
+**Previously documented**.
 
 ## Failures and reruns
 

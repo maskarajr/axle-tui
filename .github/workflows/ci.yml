@@ -69,6 +69,21 @@ jobs:
       - name: Audit Cargo.lock
         run: cargo audit
 
+  notes-test:
+    name: Release notes tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: python3 -m unittest scripts/test_release_notes.py -v
+
   changelog-preview:
     name: Changelog preview
     if: github.event_name == 'pull_request'
@@ -105,13 +120,14 @@ jobs:
       - name: Preview next changelog section
         run: |
           set -euo pipefail
+          python3 scripts/release-notes.py --preview > /tmp/notes.md
           {
             echo "## Next changelog (merged PRs)"
             echo
             echo '```markdown'
-            python3 scripts/release-notes.py --preview
+            cat /tmp/notes.md
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/release-notes.py --preview
+          cat /tmp/notes.md
           echo
           echo "bumped-version=$(python3 scripts/release-notes.py --bumped-version)"
