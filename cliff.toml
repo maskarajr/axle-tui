@@ -1,0 +1,74 @@
+# git-cliff ~ configuration file
+# https://git-cliff.org/docs/configuration
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to axle-tui are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+"""
+body = """
+{%- macro remote_url() -%}
+  https://github.com/{{ remote.github.owner }}/{{ remote.github.repo }}
+{%- endmacro -%}
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+## [Unreleased]
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits -%}
+- {% if commit.breaking %}[**breaking**] {% endif -%}
+  {%- if commit.remote.pr_title -%}
+    {{ commit.remote.pr_title | trim }}
+  {%- else -%}
+    {{ commit.message | split(pat="\n") | first | trim }}
+  {%- endif -%}
+  {%- if commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}]({{ self::remote_url() }}/pull/{{ commit.remote.pr_number }})){%- endif -%}
+  {%- if commit.remote.pr_author %} by @{{ commit.remote.pr_author }}{%- elif commit.remote.username %} by @{{ commit.remote.username }}{%- endif %}
+{% endfor %}
+{% endfor %}
+"""
+trim = true
+render_always = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+commit_parsers = [
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^chore\\(deps", skip = true },
+  { message = "^chore: merge", skip = true },
+  { message = "^[Mm]erge( |:|\\()", skip = true },
+  { message = "^merge:", skip = true },
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Bug Fixes" },
+  { message = "^perf", group = "Performance" },
+  { message = "^refactor", group = "Refactor" },
+  { message = "^docs?", group = "Docs" },
+  { message = "^style", group = "Styling" },
+  { message = "^test", group = "Testing" },
+  { message = "^ci", group = "CI/Build" },
+  { message = "^build", group = "CI/Build" },
+  { body = ".*security", group = "Security" },
+  { message = "^chore", group = "Miscellaneous" },
+  { message = "^revert", group = "Revert" },
+]
+filter_commits = false
+tag_pattern = "v[0-9]*"
+sort_commits = "oldest"
+topo_order = false
+
+[remote.github]
+owner = "maskarajr"
+repo = "axle-tui"
+
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = false

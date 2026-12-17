@@ -5,26 +5,72 @@ on:
     tags:
       - "v*.*.*"
 
-permissions:
-  id-token: write
-  contents: read
+concurrency:
+  group: crates-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   publish:
     name: Publish to crates.io
     runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+
+      - name: Tag matches crate and changelog
+        shell: bash
+        run: bash scripts/release-tag-gate.sh
+
+      - name: Skip if version exists on crates.io
+        id: skip
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$RELEASE_TAG"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: invalid publish tag: ${TAG}" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          url="https://crates.io/api/v1/crates/axle-tui/${VERSION}"
+          code="$(curl -sS -o /tmp/crates-version.json -w "%{http_code}" \
+            -A "axle-tui-ci (https://github.com/maskarajr/axle-tui)" \
+            "$url")"
+          exists=false
+          if [[ "$code" == "200" ]]; then
+            exists=true
+          elif [[ "$code" != "404" ]]; then
+            echo "error: crates.io returned HTTP ${code} for ${url}" >&2
+            cat /tmp/crates-version.json >&2 || true
+            exit 1
+          fi
+          echo "exists=${exists}" >>"$GITHUB_OUTPUT"
+          if [[ "$exists" == true ]]; then
+            echo "axle-tui ${VERSION} already on crates.io; skip publish"
+          fi
 
       - name: Authenticate to crates.io
-        uses: rust-lang/crates-io-auth-action@v1
+        if: steps.skip.outputs.exists != 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
 
       - name: Publish to crates.io
+        if: steps.skip.outputs.exists != 'true'
         run: cargo publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
