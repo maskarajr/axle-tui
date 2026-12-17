@@ -113,6 +113,15 @@ pub fn apply(session: &Session, event: &InstallEvent) -> Session {
                 String::from("All updates processed successfully.")
             };
         }
+        InstallEvent::RestorePoint { sequence, warning } => {
+            status_text = if let Some(warning) = warning {
+                format!("Restore point warning: {warning}")
+            } else if let Some(sequence) = sequence {
+                format!("Restore point created (sequence {sequence}).")
+            } else {
+                status_text
+            };
+        }
         InstallEvent::FatalError { error } => {
             for item in &mut queue {
                 if status_still_open(&item.status) {
@@ -699,6 +708,38 @@ mod tests {
             DownloadSettlement::Ignored
         );
         assert!(queues.reboot_required());
+    }
+
+    #[test]
+    fn restore_point_warning_does_not_fail_queue_rows() {
+        let session = apply_events(
+            vec![queued_item("tiny update")],
+            &[InstallEvent::RestorePoint {
+                sequence: None,
+                warning: Some(String::from("System Restore is disabled")),
+            }],
+        );
+
+        assert_eq!(
+            session.status_text,
+            "Restore point warning: System Restore is disabled"
+        );
+        assert_eq!(session.queue[0].status, DriverInstallStatus::Queued);
+        assert!(session.finish.is_none());
+    }
+
+    #[test]
+    fn restore_point_success_sets_sequence_status() {
+        let session = apply_events(
+            vec![queued_item("tiny update")],
+            &[InstallEvent::RestorePoint {
+                sequence: Some(42),
+                warning: None,
+            }],
+        );
+
+        assert_eq!(session.status_text, "Restore point created (sequence 42).");
+        assert_eq!(session.queue[0].status, DriverInstallStatus::Queued);
     }
 
     #[test]

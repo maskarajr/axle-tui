@@ -2,6 +2,7 @@ use crate::history::{
     CLIENT_APPLICATION_ID, CivilTime, HISTORY_MAX_SCAN, HISTORY_PAGE_SIZE, HistoryRow,
     RawHistoryEntry, format_civil, format_ole_utc_suffix, history_rows_formatted,
 };
+use crate::restore::{RestoreBegin, RestoreGuard, SrClientRestore};
 use crate::session::{DownloadSettlement, PlannedPackage, WorkQueues, install_rank};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
@@ -140,6 +141,10 @@ pub enum InstallEvent {
     },
     FatalError {
         error: String,
+    },
+    RestorePoint {
+        sequence: Option<i64>,
+        warning: Option<String>,
     },
 }
 
@@ -924,7 +929,11 @@ fn run_install(target: &InstallTarget) -> InstallReport {
     }
 }
 
-pub fn stream_install_selected(targets: Vec<InstallTarget>, tx: Sender<InstallEvent>) {
+pub fn stream_install_selected(
+    targets: Vec<InstallTarget>,
+    tx: Sender<InstallEvent>,
+    create_restore: bool,
+) {
     if targets.is_empty() {
         let _ = tx.send(InstallEvent::AllFinished {
             reboot_required: false,
@@ -932,8 +941,33 @@ pub fn stream_install_selected(targets: Vec<InstallTarget>, tx: Sender<InstallEv
         return;
     }
 
-    if let Err(err) = install_selected_com(&targets, &tx) {
+    let api = SrClientRestore;
+    let guard = RestoreGuard::start(if create_restore { Some(&api) } else { None });
+    if let Some(note) = guard.note() {
+        let _ = tx.send(restore_event(note));
+    }
+
+    let result = install_selected_com(&targets, &tx);
+    guard.finish(result.is_err());
+    if let Err(err) = result {
         let _ = tx.send(InstallEvent::FatalError { error: err });
+    }
+}
+
+fn restore_event(note: &RestoreBegin) -> InstallEvent {
+    match note {
+        RestoreBegin::Created { sequence } => InstallEvent::RestorePoint {
+            sequence: Some(*sequence),
+            warning: None,
+        },
+        RestoreBegin::Skipped { sequence, message } => InstallEvent::RestorePoint {
+            sequence: *sequence,
+            warning: Some(message.clone()),
+        },
+        RestoreBegin::Failed { message } => InstallEvent::RestorePoint {
+            sequence: None,
+            warning: Some(message.clone()),
+        },
     }
 }
 
@@ -1145,7 +1179,7 @@ mod tests {
     #[test]
     fn empty_install_list_finishes_without_reboot() {
         let (tx, rx) = mpsc::channel();
-        stream_install_selected(Vec::new(), tx);
+        stream_install_selected(Vec::new(), tx, true);
         let events: Vec<InstallEvent> = rx.into_iter().collect();
         assert_eq!(events.len(), 1);
         assert!(matches!(
