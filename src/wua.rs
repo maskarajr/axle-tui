@@ -1,6 +1,6 @@
 use crate::history::{
-    CivilTime, HISTORY_MAX_SCAN, HISTORY_PAGE_SIZE, HistoryRow, RawHistoryEntry, format_civil,
-    format_ole_utc_suffix, history_rows_formatted,
+    CLIENT_APPLICATION_ID, CivilTime, HISTORY_MAX_SCAN, HISTORY_PAGE_SIZE, HistoryRow,
+    RawHistoryEntry, format_civil, format_ole_utc_suffix, history_rows_formatted,
 };
 use crate::session::{DownloadSettlement, PlannedPackage, WorkQueues, install_rank};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -486,7 +486,7 @@ pub(crate) fn fetch_driver_state_com() -> windows::core::Result<DriverScanResult
     let _apartment = ComApartment::new()?;
     unsafe {
         let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
-        let app_id = BSTR::from("axle-tui");
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
         session.SetClientApplicationID(&app_id)?;
         let searcher = session.CreateUpdateSearcher()?;
         searcher.SetServerSelection(ssWindowsUpdate)?;
@@ -560,6 +560,10 @@ fn collect_raw_history(
                 let hresult = item.HResult().unwrap_or(0);
                 let categories = history_categories(&item);
                 let update_id = history_update_id(&item);
+                let client_app_id = item
+                    .ClientApplicationID()
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
                 raw.push(RawHistoryEntry {
                     ole_date,
                     title,
@@ -567,6 +571,7 @@ fn collect_raw_history(
                     hresult,
                     categories,
                     update_id,
+                    client_app_id,
                 });
             }
             start += count;
@@ -651,7 +656,7 @@ pub(crate) fn fetch_driver_history_com() -> windows::core::Result<DriverHistory>
     let _apartment = ComApartment::new()?;
     unsafe {
         let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
-        let app_id = BSTR::from("axle-tui");
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
         session.SetClientApplicationID(&app_id)?;
         let searcher = session.CreateUpdateSearcher()?;
         searcher.SetServerSelection(ssWindowsUpdate)?;
@@ -852,7 +857,7 @@ fn on_own_session<T>(
     unsafe {
         let session: IUpdateSession =
             CoCreateInstance(&UpdateSession, None, CLSCTX_ALL).map_err(|err| err.to_string())?;
-        let app_id = BSTR::from("axle-tui");
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
         session
             .SetClientApplicationID(&app_id)
             .map_err(|err| err.to_string())?;

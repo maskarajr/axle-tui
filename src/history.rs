@@ -2,8 +2,12 @@ use std::collections::HashSet;
 
 /// Windows Update "Drivers" category GUID.
 /// `IUpdateHistoryEntry` has no `Type='Driver'` field; classification is on
-/// `IUpdateHistoryEntry2::Categories` and/or a known driver `UpdateID`.
+/// `IUpdateHistoryEntry2::Categories`, a known driver `UpdateID`, or this
+/// process's `IUpdateSession` client ID (axle-tui only installs drivers).
 pub(crate) const DRIVER_CATEGORY_ID: &str = "ebfc9e0a-0498-422a-a9e9-7c40d25514f7";
+
+/// Value passed to `IUpdateSession::SetClientApplicationID` in `wua.rs`.
+pub(crate) const CLIENT_APPLICATION_ID: &str = "axle-tui";
 
 pub const HISTORY_PAGE_SIZE: i32 = 50;
 pub const HISTORY_MAX_SCAN: i32 = 200;
@@ -22,6 +26,7 @@ pub struct RawHistoryEntry {
     pub hresult: i32,
     pub categories: Vec<(String, String)>,
     pub update_id: String,
+    pub client_app_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +68,7 @@ pub fn is_driver_history(categories: &[(String, String)]) -> bool {
     })
 }
 
-/// Category match, or `UpdateIdentity.UpdateID` in the known driver set.
+/// Category match, this client's `ClientApplicationID`, or a known driver `UpdateID`.
 pub fn is_driver_history_entry(
     entry: &RawHistoryEntry,
     known_driver_ids: &HashSet<String>,
@@ -71,10 +76,10 @@ pub fn is_driver_history_entry(
     if is_driver_history(&entry.categories) {
         return true;
     }
-    if entry.update_id.is_empty() {
-        return false;
+    if entry.client_app_id == CLIENT_APPLICATION_ID {
+        return true;
     }
-    known_driver_ids.contains(&entry.update_id)
+    !entry.update_id.is_empty() && known_driver_ids.contains(&entry.update_id)
 }
 
 pub fn format_history_line(row: &HistoryRow) -> String {
@@ -208,7 +213,22 @@ mod tests {
             hresult: hr,
             categories,
             update_id: update_id.to_ascii_lowercase(),
+            client_app_id: String::new(),
         }
+    }
+
+    fn raw_client(
+        ole: f64,
+        title: &str,
+        code: i32,
+        hr: i32,
+        categories: Vec<(String, String)>,
+        update_id: &str,
+        client_app_id: &str,
+    ) -> RawHistoryEntry {
+        let mut entry = raw(ole, title, code, hr, categories, update_id);
+        entry.client_app_id = client_app_id.to_string();
+        entry
     }
 
     fn drivers_cat() -> Vec<(String, String)> {
@@ -299,6 +319,44 @@ mod tests {
                 "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
             )],
             &known,
+        );
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn empty_categories_kept_when_client_app_id_is_ours() {
+        let rows = history_rows(
+            [raw_client(
+                25569.0,
+                "SteelSeries ApS SoftwareComponent Driver Update (1.3.3.0)",
+                2,
+                0,
+                vec![],
+                "bdd18d26-79f3-46b1-a3cc-4cca0c4da473",
+                CLIENT_APPLICATION_ID,
+            )],
+            &none_known(),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].title,
+            "SteelSeries ApS SoftwareComponent Driver Update (1.3.3.0)"
+        );
+    }
+
+    #[test]
+    fn empty_categories_dropped_when_client_app_id_is_other() {
+        let rows = history_rows(
+            [raw_client(
+                25569.0,
+                "9NRZT3Q9R3DL-Microsoft.WindowsAppRuntime.2",
+                2,
+                0,
+                vec![],
+                "",
+                "Acquisition;setup-StartProductInstallWithOptionsAsync",
+            )],
+            &none_known(),
         );
         assert!(rows.is_empty());
     }

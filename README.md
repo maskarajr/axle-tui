@@ -56,9 +56,10 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   category name containing `driver` (ASCII, case-insensitive), or when
   `UpdateIdentity.UpdateID` matches a driver from one offline
   `IUpdateSearcher::Search("IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'")`
-  call. Titles are not used to classify. If that catalog search fails, the
-  tab keeps category matches only and reports the failure in the status
-  line. `IUpdateHistoryEntry` has no `Type='Driver'` field. Columns: local
+  call, or when `ClientApplicationID` equals the ID axle-tui sets on its
+  `IUpdateSession` (axle-tui only installs drivers). Titles are not used to
+  classify. If that catalog search fails, the tab keeps category matches
+  and axle-tui-client rows, and reports the failure in the status line. `IUpdateHistoryEntry` has no `Type='Driver'` field. Columns: local
   date (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
   or shown with a ` UTC` suffix if conversion fails), title, result
   (`OperationResultCode`: Succeeded, Succeeded with errors, Failed, Aborted,
