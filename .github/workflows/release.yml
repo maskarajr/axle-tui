@@ -5,40 +5,82 @@ on:
     tags:
       - "v*.*.*"
 
-permissions:
-  contents: write
+concurrency:
+  group: github-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   build-release:
     name: Build & Release Windows Binary
     runs-on: windows-latest
-
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc
 
+      - name: Tag matches crate and changelog
+        shell: bash
+        run: bash scripts/release-tag-gate.sh
+
+      - name: Skip if release assets exist
+        id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$RELEASE_TAG"
+          ARCHIVE="axle-${TAG}-x86_64-windows.zip"
+          CHECKSUM="${ARCHIVE}.sha256"
+          skip=false
+          if gh release view "$TAG" --json assets --jq '.assets[].name' >assets.txt 2>/dev/null; then
+            if grep -qx "$ARCHIVE" assets.txt && grep -qx "$CHECKSUM" assets.txt; then
+              skip=true
+            fi
+          fi
+          echo "skip=${skip}" >>"$GITHUB_OUTPUT"
+          echo "ARCHIVE_NAME=${ARCHIVE}" >>"$GITHUB_ENV"
+          echo "CHECKSUM_NAME=${CHECKSUM}" >>"$GITHUB_ENV"
+          if [[ "$skip" == true ]]; then
+            echo "Release ${TAG} already has ${ARCHIVE} and ${CHECKSUM}; skip build"
+          fi
+
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        if: steps.skip.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build release binary
+        if: steps.skip.outputs.skip != 'true'
         run: cargo build --release --target x86_64-pc-windows-msvc
 
       - name: Package Release Assets
+        if: steps.skip.outputs.skip != 'true'
         shell: pwsh
         run: |
-          $Tag = "${{ github.ref_name }}"
-          $ArchiveName = "axle-$Tag-x86_64-windows.zip"
+          $Tag = $env:RELEASE_TAG
+          if ($Tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "invalid release tag: $Tag"
+          }
+          $ArchiveName = $env:ARCHIVE_NAME
           $ExePath = "target/x86_64-pc-windows-msvc/release/axle-tui.exe"
-          
-          # Bundle executable and key docs into a zip
+
           Compress-Archive -Path $ExePath, README.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE -DestinationPath $ArchiveName -Force
 
-          $Version = $Tag -replace '^v', ''
+          $Version = $Tag.Substring(1)
           $Lines = Get-Content -Path CHANGELOG.md
           $Start = -1
           for ($i = 0; $i -lt $Lines.Count; $i++) {
@@ -59,22 +101,18 @@ jobs:
           }
           $Notes = (($Lines[$Start..($End - 1)] -join "`n").Trim() + "`n")
           [System.IO.File]::WriteAllText("$PWD/release-notes.md", $Notes)
-          
-          # Generate SHA256 Checksum
+
           $Hash = (Get-FileHash -Path $ArchiveName -Algorithm SHA256).Hash
           "$Hash  $ArchiveName" | Out-File -FilePath "$ArchiveName.sha256" -Encoding ascii
 
-          # Pass filenames to workflow environment
-          echo "ARCHIVE_NAME=$ArchiveName" >> $env:GITHUB_ENV
-          echo "CHECKSUM_NAME=$ArchiveName.sha256" >> $env:GITHUB_ENV
-
       - name: Write packaging summary
+        if: steps.skip.outputs.skip != 'true'
         shell: pwsh
         run: |
-          $Tag = "${{ github.ref_name }}"
-          $Version = $Tag -replace '^v', ''
-          $Url = "https://github.com/${{ github.repository }}/releases/download/$Tag/${{ env.ARCHIVE_NAME }}"
-          $Hash = (Get-Content -Path "${{ env.CHECKSUM_NAME }}" -Raw).Split()[0]
+          $Tag = $env:RELEASE_TAG
+          $Version = $Tag.Substring(1)
+          $Url = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$Tag/$($env:ARCHIVE_NAME)"
+          $Hash = (Get-Content -Path $env:CHECKSUM_NAME -Raw).Split()[0]
           @"
           ## Packaging
           - Version: $Version
@@ -83,8 +121,10 @@ jobs:
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        if: steps.skip.outputs.skip != 'true'
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: |
             ${{ env.ARCHIVE_NAME }}
             ${{ env.CHECKSUM_NAME }}

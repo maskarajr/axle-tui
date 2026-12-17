@@ -342,8 +342,9 @@ write no log unless `AXLE_LOG_DIR` is set.
 Pull requests run the [CI](.github/workflows/ci.yml) workflow: Windows `cargo
 build --locked`, `cargo test`, and `clippy`, plus `cargo audit` on Ubuntu.
 Please keep changes small and match existing style. User-facing behavior should
-be described in this README and noted under Unreleased in
-[CHANGELOG.md](CHANGELOG.md).
+be described in this README. Release notes come from conventional PR titles
+(see [RELEASING.md](RELEASING.md)); do not edit [CHANGELOG.md](CHANGELOG.md)
+in feature PRs.
 
 ## License
 

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -67,3 +68,66 @@ jobs:
 
       - name: Audit Cargo.lock
         run: cargo audit
+
+  notes-test:
+    name: Release notes tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: python3 -m unittest scripts/test_release_notes.py -v
+
+  changelog-preview:
+    name: Changelog preview
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      RELEASE_NOTES_HEAD: origin/${{ github.base_ref }}
+      PREVIEW_PR_NUMBER: ${{ github.event.pull_request.number }}
+      PREVIEW_PR_TITLE: ${{ github.event.pull_request.title }}
+      PREVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Fetch base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "error: invalid base ref" >&2
+            exit 1
+          fi
+          git fetch origin "$BASE_REF" --tags
+
+      - name: Preview next changelog section
+        run: |
+          set -euo pipefail
+          python3 scripts/release-notes.py --preview > /tmp/notes.md
+          {
+            echo "## Next changelog (merged PRs)"
+            echo
+            echo '```markdown'
+            cat /tmp/notes.md
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/notes.md
+          echo
+          echo "bumped-version=$(python3 scripts/release-notes.py --bumped-version)"

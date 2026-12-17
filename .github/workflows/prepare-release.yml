@@ -1,0 +1,95 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: X.Y.Z (empty = bump from merged PR types)
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prepare:
+    name: Open release PR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: true
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+
+      - name: Bump version and changelog
+        id: prep
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-release.sh
+
+      - name: Commit and open pull request
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+          TAG: ${{ steps.prep.outputs.tag }}
+          BRANCH: ${{ steps.prep.outputs.branch }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: refusing invalid version" >&2
+            exit 1
+          fi
+          if [[ ! "$BRANCH" =~ ^chore/release-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: refusing invalid branch" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "error: no release files staged" >&2
+            exit 1
+          fi
+          git commit -m "chore(release): ${TAG}"
+          git push --force-with-lease origin "HEAD:refs/heads/${BRANCH}"
+          existing="$(gh pr list --base main --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          body="$(printf '%s\n' \
+            '## Why' \
+            '' \
+            "Prepare ${TAG} for a manual tag push after merge." \
+            '' \
+            '## What changed' \
+            '' \
+            '- Cargo.toml / Cargo.lock package version' \
+            '- CHANGELOG dated section from merged PRs (plus any leftover Unreleased bullets)' \
+            '' \
+            '## After merge' \
+            '' \
+            "Push annotated tag \`${TAG}\` on the merge commit. \`release.yml\` and \`publish.yml\` run from that tag." \
+          )"
+          if [[ -n "$existing" ]]; then
+            gh pr edit "$existing" --title "chore(release): ${TAG}" --body "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "chore(release): ${TAG}" --body "$body"
+          fi
+          gh workflow run ci.yml --ref "$BRANCH"
