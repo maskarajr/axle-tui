@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Features
+
+- add scoop bucket and winget manifests ([#3](https://github.com/maskarajr/axle-tui/pull/3)) by @maskarajr
+- add --json listing and headless --install --yes ([#5](https://github.com/maskarajr/axle-tui/pull/5)) by @maskarajr
+- create restore point before driver install ([#19](https://github.com/maskarajr/axle-tui/pull/19)) by @maskarajr
+- add History tab for WUA driver updates ([#20](https://github.com/maskarajr/axle-tui/pull/20)) by @maskarajr
+
+### Bug Fixes
+
+- show axle-tui in --help output ([#2](https://github.com/maskarajr/axle-tui/pull/2)) by @maskarajr
+
+### Docs
+
+- record released changes in a changelog
+- rewrite README as full public reference ([#15](https://github.com/maskarajr/axle-tui/pull/15)) by @maskarajr
+
+### CI/Build
+
+- use the changelog section as the GitHub release body
+- publish crate releases through a trusted publisher
+- publish crates.io from its own workflow
+- build and test on pull requests ([#4](https://github.com/maskarajr/axle-tui/pull/4)) by @maskarajr
+- add Dependabot and cargo audit ([#6](https://github.com/maskarajr/axle-tui/pull/6)) by @maskarajr
+- prepare-release PR then manual tag publish ([#21](https://github.com/maskarajr/axle-tui/pull/21)) by @maskarajr
+
+### Dependencies
+
+- bump the cargo-minor-patch group across 1 directory with 4 updates ([#17](https://github.com/maskarajr/axle-tui/pull/17)) by @dependabot[bot]
+- bump dtolnay/rust-toolchain from df2a88e9fe4098bad09cb42c3dec7187f15861fc to d915a31d3cb64096b97269d1c7dd6373c82e7d31 ([#16](https://github.com/maskarajr/axle-tui/pull/16)) by @dependabot[bot]
+- bump actions/cache from 4 to 6 ([#8](https://github.com/maskarajr/axle-tui/pull/8)) by @dependabot[bot]
+- bump actions/checkout from 4 to 7 ([#9](https://github.com/maskarajr/axle-tui/pull/9)) by @dependabot[bot]
+- bump softprops/action-gh-release from 2 to 3 ([#7](https://github.com/maskarajr/axle-tui/pull/7)) by @dependabot[bot]
+- bump indicatif from 0.17.11 to 0.18.6 ([#14](https://github.com/maskarajr/axle-tui/pull/14)) by @dependabot[bot]
+- bump ratatui from 0.29.0 to 0.30.2 ([#13](https://github.com/maskarajr/axle-tui/pull/13)) by @dependabot[bot]
+- bump crossterm from 0.28.1 to 0.29.0 ([#11](https://github.com/maskarajr/axle-tui/pull/11)) by @dependabot[bot]
+
+### Previously documented
+
 ### Added
 
 - TUI History tab (`h` / Tab) lists recent driver updates from Windows Update history (`IUpdateSearcher::QueryHistory`, latest 50 events, Drivers category).
@@ -61,6 +101,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Terminal text from driver titles is sanitized.
 
-[Unreleased]: https://github.com/maskarajr/axle-tui/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/maskarajr/axle-tui/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/maskarajr/axle-tui/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maskarajr/axle-tui/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/maskarajr/axle-tui/releases/tag/v0.1.0
