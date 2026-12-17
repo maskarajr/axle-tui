@@ -59,14 +59,14 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   call, or when `ClientApplicationID` equals the ID axle-tui sets on its
   `IUpdateSession` (axle-tui only installs drivers). Titles are not used to
   classify. If that catalog search fails, the tab keeps category matches
-  and axle-tui-client rows, and reports the failure in the status line.   `IUpdateHistoryEntry` has no `Type='Driver'` field. List columns: local
-  date (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
+  and axle-tui-client rows, and reports the failure in the status line.   `IUpdateHistoryEntry` has no `Type='Driver'` field. List headers: Date,
+  Status, Driver. Date is local (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
   or shown with a ` UTC` suffix if conversion fails; list stamps drop seconds
   and the year when it is the current year, padded to a fixed width; details
-  keep `YYYY-MM-DD HH:MM:SS`), a one-cell result
-  glyph (`✓` succeeded, `!` succeeded with errors, `✗` failed, `⊘`
-  aborted, `…` in progress, `·` otherwise), HRESULT hex on Failed, and
-  title. The History footer has a short glyph legend. History Details
+  keep `YYYY-MM-DD HH:MM:SS`). Status is a fixed-width column with a centered
+  one-cell result glyph (`✓` succeeded, `!` succeeded with errors, `✗` failed, `⊘`
+  aborted, `…` in progress, `·` otherwise). Driver is the title (HRESULT hex
+  prefix on Failed). The History footer has a short glyph legend. History Details
   still shows the full `OperationResultCode` text and HRESULT. Loading, empty (`No driver
   updates in Windows Update history`), and COM error states are shown; COM
   errors do not crash the TUI. `u` or Tab returns to Updates.

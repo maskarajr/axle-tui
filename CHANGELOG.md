@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - History list rows use a one-cell result glyph (`✓` / `!` / `✗` / `⊘`) plus a footer legend; the details panel still shows the full result text and HRESULT.
+- History list has Date / Status / Driver column headers; the status glyph is centered in a fixed-width Status column.
 - History list dates drop seconds and the year when it is the current year (`Dec 17 10:14`); older years stay `YYYY-MM-DD HH:MM`. Details keep the full stamp. Navigation hints show `[↑/↓] Move` (`j`/`k` still work).
 - README rewritten as a public usage reference (TUI, CLI flags, exit codes, install paths).
 - Dual-licensed as MIT OR Apache-2.0 (`LICENSE-MIT` and `LICENSE-APACHE`).

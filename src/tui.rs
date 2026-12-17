@@ -1,7 +1,7 @@
 use crate::exit::{ExitStatus, from_tui_session};
 use crate::history::{
-    HISTORY_MAX_SCAN, HISTORY_RESULT_LEGEND, HistoryResultTone, HistoryRow, format_history_line,
-    history_result_mark,
+    HISTORY_LIST_COL_GAP, HISTORY_LIST_DATE_WIDTH, HISTORY_LIST_STATUS_WIDTH, HISTORY_MAX_SCAN,
+    HISTORY_RESULT_LEGEND, HistoryResultTone, HistoryRow, format_history_line, history_result_mark,
 };
 use crate::sanitize::sanitize_terminal_text;
 use crate::session::{self, Job, QueueItem, Session};
@@ -18,10 +18,13 @@ use crossterm::{
 use ratatui::{
     Terminal,
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
+    layout::{Alignment, Constraint, Direction, Layout},
     style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, Gauge, List, ListItem, ListState, Paragraph, Wrap},
+    text::{Line, Span, Text},
+    widgets::{
+        Block, Borders, Cell, Gauge, HighlightSpacing, List, ListItem, ListState, Paragraph, Row,
+        Table, TableState, Wrap,
+    },
 };
 use std::cell::Cell;
 use std::fs::{self, OpenOptions};
@@ -202,7 +205,7 @@ fn history_tone_color(tone: HistoryResultTone) -> Color {
     }
 }
 
-fn history_list_item(row: &HistoryRow, selected: bool) -> ListItem<'static> {
+fn history_list_row(row: &HistoryRow, selected: bool) -> Row<'static> {
     let (glyph, tone) = history_result_mark(row.result_code);
     let rest_style = if selected {
         Style::default()
@@ -213,23 +216,23 @@ fn history_list_item(row: &HistoryRow, selected: bool) -> ListItem<'static> {
     };
     let date = sanitize_terminal_text(&row.date_list);
     let title = sanitize_terminal_text(&row.title);
-    let mut spans = vec![
-        Span::styled(date, rest_style),
-        Span::raw("  "),
-        Span::styled(
-            glyph,
-            Style::default()
-                .fg(history_tone_color(tone))
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-    ];
-    if let Some(hr) = &row.hresult_hex {
-        spans.push(Span::styled(sanitize_terminal_text(hr), rest_style));
-        spans.push(Span::raw("  "));
-    }
-    spans.push(Span::styled(title, rest_style));
-    ListItem::new(Line::from(spans))
+    let driver = if let Some(hr) = &row.hresult_hex {
+        format!("{}  {}", sanitize_terminal_text(hr), title)
+    } else {
+        title
+    };
+    let status = Text::from(Line::from(Span::styled(
+        glyph,
+        Style::default()
+            .fg(history_tone_color(tone))
+            .add_modifier(Modifier::BOLD),
+    )))
+    .alignment(Alignment::Center);
+    Row::new(vec![
+        Cell::from(Span::styled(date, rest_style)),
+        Cell::from(status),
+        Cell::from(Span::styled(driver, rest_style)),
+    ])
 }
 
 fn history_legend_line() -> Line<'static> {
@@ -385,7 +388,7 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
     let mut terminal = Terminal::new(backend)?;
 
     let mut list_state = ListState::default();
-    let mut history_list_state = ListState::default();
+    let mut history_list_state = TableState::default();
     let mut drivers: Vec<SelectableDriver> = Vec::new();
     let mut staged_drivers: Vec<StagedDriverEntry> = Vec::new();
     let mut queue: Vec<QueueItem> = Vec::new();
@@ -578,17 +581,32 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                         f.render_widget(empty, top_chunks[0]);
                     }
                     HistoryState::Ready(rows) => {
-                        let items: Vec<ListItem> = rows
+                        let table_rows: Vec<Row> = rows
                             .iter()
                             .enumerate()
                             .map(|(i, row)| {
-                                history_list_item(row, history_list_state.selected() == Some(i))
+                                history_list_row(row, history_list_state.selected() == Some(i))
                             })
                             .collect();
-                        let list = List::new(items)
-                            .block(history_block)
-                            .highlight_symbol(">> ");
-                        f.render_stateful_widget(list, top_chunks[0], &mut history_list_state);
+                        let header = Row::new(["Date", "Status", "Driver"]).style(
+                            Style::default()
+                                .fg(Color::DarkGray)
+                                .add_modifier(Modifier::BOLD),
+                        );
+                        let table = Table::new(
+                            table_rows,
+                            [
+                                Constraint::Length(HISTORY_LIST_DATE_WIDTH as u16),
+                                Constraint::Length(HISTORY_LIST_STATUS_WIDTH as u16),
+                                Constraint::Min(8),
+                            ],
+                        )
+                        .header(header)
+                        .column_spacing(HISTORY_LIST_COL_GAP as u16)
+                        .block(history_block)
+                        .highlight_symbol(">> ")
+                        .highlight_spacing(HighlightSpacing::Always);
+                        f.render_stateful_widget(table, top_chunks[0], &mut history_list_state);
                     }
                 }
 
@@ -1232,9 +1250,14 @@ mod tests {
         assert!(!text.contains("✗"));
         assert_eq!(
             format_history_line(&row),
-            "2023-01-01 00:00  ✗  0x80070005  Intel Display"
+            format!(
+                "{}  {}  {}",
+                row.date_list,
+                crate::history::format_history_status_cell(4),
+                "0x80070005  Intel Display"
+            )
         );
-        let _ = history_list_item(&row, false);
+        let _ = history_list_row(&row, false);
         let legend = history_legend_line().to_string();
         assert!(legend.contains("✓ ok"));
         assert!(legend.contains("! errors"));

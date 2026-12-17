@@ -86,6 +86,8 @@ pub fn history_result_mark(result_code: i32) -> (&'static str, HistoryResultTone
 
 pub const HISTORY_RESULT_LEGEND: &str = "✓ ok  ! errors  ✗ failed  ⊘ aborted";
 pub const HISTORY_LIST_DATE_WIDTH: usize = 16;
+pub const HISTORY_LIST_STATUS_WIDTH: usize = 6;
+pub const HISTORY_LIST_COL_GAP: usize = 2;
 const MONTH_ABBR: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -112,12 +114,45 @@ pub fn is_driver_history_entry(
     !entry.update_id.is_empty() && known_driver_ids.contains(&entry.update_id)
 }
 
-pub fn format_history_line(row: &HistoryRow) -> String {
-    let (glyph, _) = history_result_mark(row.result_code);
-    match &row.hresult_hex {
-        Some(hr) => format!("{}  {}  {}  {}", row.date_list, glyph, hr, row.title),
-        None => format!("{}  {}  {}", row.date_list, glyph, row.title),
+fn pad_center(s: &str, width: usize) -> String {
+    let w = s.chars().count();
+    if w >= width {
+        return s.to_string();
     }
+    let pad = width - w;
+    let left = pad / 2;
+    let right = pad - left;
+    format!("{}{}{}", " ".repeat(left), s, " ".repeat(right))
+}
+
+/// Status glyph padded to [`HISTORY_LIST_STATUS_WIDTH`] (`Status` label width).
+pub fn format_history_status_cell(result_code: i32) -> String {
+    let (glyph, _) = history_result_mark(result_code);
+    pad_center(glyph, HISTORY_LIST_STATUS_WIDTH)
+}
+
+fn format_history_list_columns(date: &str, status: &str, driver: &str) -> String {
+    let date = format!("{date:<HISTORY_LIST_DATE_WIDTH$}");
+    let status = if status.chars().count() == HISTORY_LIST_STATUS_WIDTH {
+        status.to_string()
+    } else {
+        format!("{status:<HISTORY_LIST_STATUS_WIDTH$}")
+    };
+    let gap = " ".repeat(HISTORY_LIST_COL_GAP);
+    format!("{date}{gap}{status}{gap}{driver}")
+}
+
+pub fn format_history_list_header() -> String {
+    format_history_list_columns("Date", "Status", "Driver")
+}
+
+pub fn format_history_line(row: &HistoryRow) -> String {
+    let status = format_history_status_cell(row.result_code);
+    let driver = match &row.hresult_hex {
+        Some(hr) => format!("{}  {}", hr, row.title),
+        None => row.title.clone(),
+    };
+    format_history_list_columns(&row.date_list, &status, &driver)
 }
 
 pub fn format_civil(civil: CivilTime) -> String {
@@ -540,9 +575,20 @@ mod tests {
         assert_eq!(rows[1].hresult_hex, None);
         assert_eq!(
             format_history_line(&rows[0]),
-            "1970-01-02 12:00  ✗  0x80070005  newer failed"
+            super::format_history_list_columns(
+                "1970-01-02 12:00",
+                &format_history_status_cell(4),
+                "0x80070005  newer failed"
+            )
         );
-        assert_eq!(format_history_line(&rows[1]), "1970-01-01 00:00  ✓  older");
+        assert_eq!(
+            format_history_line(&rows[1]),
+            super::format_history_list_columns(
+                "1970-01-01 00:00",
+                &format_history_status_cell(2),
+                "older"
+            )
+        );
     }
 
     #[test]
@@ -615,5 +661,57 @@ mod tests {
         assert_eq!(same_year_row[0].date_local, "1970-01-01 00:00:00");
         assert_eq!(same_year_row[0].date_list.trim_end(), "Jan 01 00:00");
         assert_eq!(same_year_row[0].date_list.len(), HISTORY_LIST_DATE_WIDTH);
+    }
+
+    fn chars_at(s: &str, start: usize, n: usize) -> String {
+        s.chars().skip(start).take(n).collect()
+    }
+
+    #[test]
+    fn list_columns_center_status_under_header() {
+        assert_eq!(HISTORY_LIST_STATUS_WIDTH, "Status".len());
+        let header = format_history_list_header();
+        let status_at = HISTORY_LIST_DATE_WIDTH + HISTORY_LIST_COL_GAP;
+        let driver_at = status_at + HISTORY_LIST_STATUS_WIDTH + HISTORY_LIST_COL_GAP;
+        assert_eq!(chars_at(&header, 0, 4), "Date");
+        assert_eq!(
+            chars_at(&header, status_at, HISTORY_LIST_STATUS_WIDTH),
+            "Status"
+        );
+        assert_eq!(chars_at(&header, driver_at, 6), "Driver");
+
+        let cell = format_history_status_cell(2);
+        assert_eq!(cell.chars().count(), HISTORY_LIST_STATUS_WIDTH);
+        assert_eq!(cell.trim(), "✓");
+        let glyph_at = cell.chars().position(|c| c == '✓').expect("glyph");
+        assert_eq!(glyph_at, (HISTORY_LIST_STATUS_WIDTH - 1) / 2);
+
+        let row = HistoryRow {
+            date_local: "2026-12-17 10:14:21".into(),
+            date_list: super::pad_list_date("Dec 17 10:14"),
+            title: "SteelSeries".into(),
+            result: "Succeeded".into(),
+            result_code: 2,
+            hresult_hex: None,
+        };
+        let line = format_history_line(&row);
+        assert_eq!(
+            line,
+            super::format_history_list_columns(&row.date_list, &cell, "SteelSeries")
+        );
+        assert_eq!(chars_at(&line, status_at, HISTORY_LIST_STATUS_WIDTH), cell);
+        assert_eq!(chars_at(&line, driver_at, 11), "SteelSeries");
+        assert_eq!(
+            chars_at(&line, HISTORY_LIST_DATE_WIDTH, HISTORY_LIST_COL_GAP),
+            "  "
+        );
+        assert_eq!(
+            chars_at(
+                &line,
+                status_at + HISTORY_LIST_STATUS_WIDTH,
+                HISTORY_LIST_COL_GAP
+            ),
+            "  "
+        );
     }
 }
