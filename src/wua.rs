@@ -43,6 +43,12 @@ const CATALOG_ID_MISMATCH: &str = "Update package not found in catalog (ID misma
 
 const _: () = assert!(ssWindowsUpdate.0 == 2);
 
+/// `windows-strings` 0.101 dropped `Display`/`ToString` on `BSTR`; `display()` is the
+/// lossy UTF-16 adapter that used to back `to_string()`.
+fn bstr_text(value: &BSTR) -> String {
+    value.display().to_string()
+}
+
 // Deserializer helper to accept both a single JSON object or a JSON array
 fn deserialize_vec_or_single<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
@@ -357,7 +363,7 @@ fn read_superseded_update_ids(update: &IUpdate) -> Vec<String> {
         let Ok(id) = (unsafe { ids.get_Item(index) }) else {
             continue;
         };
-        let text = id.to_string();
+        let text = bstr_text(&id);
         if !text.is_empty() {
             superseded.push(text);
         }
@@ -366,11 +372,12 @@ fn read_superseded_update_ids(update: &IUpdate) -> Vec<String> {
 }
 
 fn read_catalog_update(update: &IUpdate) -> Option<CatalogUpdate> {
-    let title = unsafe { update.Title() }.ok()?.to_string();
-    let update_id = unsafe { update.Identity() }
-        .ok()
-        .and_then(|identity| unsafe { identity.UpdateID() }.ok())?
-        .to_string();
+    let title = bstr_text(&unsafe { update.Title() }.ok()?);
+    let update_id = bstr_text(
+        &unsafe { update.Identity() }
+            .ok()
+            .and_then(|identity| unsafe { identity.UpdateID() }.ok())?,
+    );
     let reboot_required = update
         .cast::<IUpdate2>()
         .ok()
@@ -386,10 +393,10 @@ fn read_catalog_update(update: &IUpdate) -> Option<CatalogUpdate> {
             (
                 unsafe { driver.DriverClass() }
                     .ok()
-                    .map(|value| value.to_string()),
+                    .map(|value| bstr_text(&value)),
                 unsafe { driver.DriverProvider() }
                     .ok()
-                    .map(|value| value.to_string()),
+                    .map(|value| bstr_text(&value)),
             )
         })
         .unwrap_or((None, None));
@@ -421,10 +428,10 @@ fn history_categories(item: &IUpdateHistoryEntry) -> Vec<(String, String)> {
             continue;
         };
         let name = unsafe { category.Name() }
-            .map(|value| value.to_string())
+            .map(|value| bstr_text(&value))
             .unwrap_or_default();
         let id = unsafe { category.CategoryID() }
-            .map(|value| value.to_string())
+            .map(|value| bstr_text(&value))
             .unwrap_or_default();
         pairs.push((name, id));
     }
@@ -474,14 +481,14 @@ fn append_reboot_history(
             continue;
         };
         let title = unsafe { item.Title() }
-            .map(|value| value.to_string())
+            .map(|value| bstr_text(&value))
             .unwrap_or_default();
         let categories = history_categories(&item);
         stage_history_item(
             result,
             seen,
             reboot_ids,
-            &update_id.to_string(),
+            &bstr_text(&update_id),
             &categories,
             &title,
         );
@@ -531,7 +538,7 @@ fn history_update_id(item: &IUpdateHistoryEntry) -> String {
     unsafe { item.UpdateIdentity() }
         .ok()
         .and_then(|identity| unsafe { identity.UpdateID() }.ok())
-        .map(|value| value.to_string().to_ascii_lowercase())
+        .map(|value| bstr_text(&value).to_ascii_lowercase())
         .unwrap_or_default()
 }
 
@@ -559,7 +566,7 @@ fn collect_raw_history(
                 };
                 let title = item
                     .Title()
-                    .map(|value| value.to_string())
+                    .map(|value| bstr_text(&value))
                     .unwrap_or_default();
                 let ole_date = item.Date().unwrap_or(0.0);
                 let result_code = item.ResultCode().map(|code| code.0).unwrap_or(-1);
@@ -568,7 +575,7 @@ fn collect_raw_history(
                 let update_id = history_update_id(&item);
                 let client_app_id = item
                     .ClientApplicationID()
-                    .map(|value| value.to_string())
+                    .map(|value| bstr_text(&value))
                     .unwrap_or_default();
                 raw.push(RawHistoryEntry {
                     ole_date,
@@ -607,7 +614,7 @@ fn collect_driver_update_ids(searcher: &IUpdateSearcher) -> windows::core::Resul
             let Ok(update_id) = identity.UpdateID() else {
                 continue;
             };
-            let text = update_id.to_string();
+            let text = bstr_text(&update_id);
             if !text.is_empty() {
                 ids.insert(text.to_ascii_lowercase());
             }
@@ -893,7 +900,7 @@ fn on_own_session<T>(
             let Ok(id) = identity.UpdateID() else {
                 continue;
             };
-            catalog_ids.push(id.to_string());
+            catalog_ids.push(bstr_text(&id));
             catalog_updates.push(update);
         }
         let matched = match_update_ids(&[update_id], &catalog_ids);
