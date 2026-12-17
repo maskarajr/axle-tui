@@ -54,6 +54,15 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 - **Operation log.** During TUI installs, events are appended to `ops.log`
   (see [Logs and troubleshooting](#logs-and-troubleshooting)). Headless install
   does not write that file.
+- **System Restore.** Right before the download/install queue starts (TUI Enter
+  and `--install --yes`), axle-tui creates **one** restore point for the
+  session via `SRSetRestorePoint` (`srclient.dll`), description
+  `axle-tui: before driver install`. After the queue finishes it ends the
+  change; if the queue aborts it cancels that restore point. A failure,
+  disabled/unsupported System Restore, or Windows' 24-hour restore-point
+  frequency throttle is written to `ops.log` (TUI) and shown as a warning
+  (TUI session status / headless stderr). Installs are not blocked.
+  `--no-restore-point` skips this. Sequence number is logged on success.
 - **Trusted source.** Packages are downloaded and installed by WUA update id
   through Windows Update, not from arbitrary URLs.
 
@@ -190,6 +199,7 @@ selected, or every selected id is superseded by another selected update).
 | `--json` | Write the `--list` scan as JSON on stdout | Requires `--list` |
 | `--install` | Download and install every planned pending driver | Requires `--yes` |
 | `--yes` | Confirm `--install` (no extra prompt) | Requires `--install` |
+| `--no-restore-point` | Do not create a System Restore point before install | Optional |
 
 `--json` without `--list`, `--install` without `--yes`, or `--yes` without
 `--install` is bad usage (exit 2). `--list --json` does not draw the spinner;
@@ -215,7 +225,9 @@ both lists: `No pending driver updates found.` (exit 0).
 TUI, then runs the download/install queues. Staged / reboot-pending rows are
 not installed. If the plan is empty it prints `Nothing to install.` and exits
 0. Per-item lines go to stderr (`downloading`, `installing`, `finished`,
-`all finished`, or `fatal`).
+`all finished`, `restore point`, or `fatal`). Restore-point success prints
+`restore point sequence=N`; skip/fail prints `restore point warning:` and
+still continues the queue.
 
 Trimmed `--list --json` example (field names are as serialized; pending entries
 use PascalCase, `staged[].title` is camelCase):
@@ -268,8 +280,11 @@ installing still exits 0.
 - **`--install --yes` installs every pending catalog driver that survives
   supersedence**, with no per-item confirmation beyond the flag itself. It does
   not install staged / reboot-pending entries. It does not skip unknown vendors.
-- axle-tui does **not** create a System Restore point. Create one yourself
-  before a large install if you want a rollback.
+- Before the install queue, axle-tui creates **one** System Restore point
+  (`axle-tui: before driver install`) so you can roll the machine back. If
+  System Restore is off, unsupported, throttled (Windows may skip a new point
+  within 24 hours), or the call fails, a warning is shown and logged and
+  installs continue. `--no-restore-point` skips creation.
 - A successful install that reports reboot required **stops the rest of the
   queue**. Reboot before running another pass.
 - Do not point `AXLE_LOG_DIR` at a symlink; a symlink directory or `ops.log` is
