@@ -22,8 +22,8 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{
-        Block, Borders, Cell, Gauge, HighlightSpacing, List, ListItem, ListState, Paragraph, Row,
-        Table, TableState, Wrap,
+        Block, Borders, Cell as TableCell, Gauge, HighlightSpacing, List, ListItem, ListState,
+        Paragraph, Row, Table, TableState, Wrap,
     },
 };
 use std::cell::Cell;
@@ -229,9 +229,9 @@ fn history_list_row(row: &HistoryRow, selected: bool) -> Row<'static> {
     )))
     .alignment(Alignment::Center);
     Row::new(vec![
-        Cell::from(Span::styled(date, rest_style)),
-        Cell::from(status),
-        Cell::from(Span::styled(driver, rest_style)),
+        TableCell::from(Span::styled(date, rest_style)),
+        TableCell::from(status),
+        TableCell::from(Span::styled(driver, rest_style)),
     ])
 }
 
