@@ -16,6 +16,9 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 ## Contents
 
 - [Features](#features)
+  - [Scan and install](#scan-and-install)
+  - [Track](#track)
+  - [Automate](#automate)
 - [Requirements](#requirements)
 - [Install](#install)
 - [Usage](#usage)
@@ -23,6 +26,16 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   - [Key bindings](#key-bindings)
   - [Headless CLI](#headless-cli)
 - [Exit codes](#exit-codes)
+- [How it works](#how-it-works)
+  - [Catalog scan](#catalog-scan)
+  - [Selection](#selection)
+  - [Supersedence](#supersedence)
+  - [Download and install queues](#download-and-install-queues)
+  - [History tab](#history-tab)
+  - [Progress](#progress)
+  - [Operation log](#operation-log)
+  - [System Restore](#system-restore)
+  - [Trusted source](#trusted-source)
 - [Safety](#safety)
 - [Logs and troubleshooting](#logs-and-troubleshooting)
 - [Contributing](#contributing)
@@ -30,63 +43,37 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Features
 
-- **Catalog scan.** Searches Windows Update (`ServerSelection` = Windows Update)
-  with `IsInstalled=0 and Type='Driver'`. Pending updates are listed separately
-  from staged / reboot-pending drivers (catalog reboot flags plus Windows Update
-  `RebootRequired` registry values, with history used to name those IDs).
-- **Selection.** In the TUI, toggle individual drivers or select all, then
-  install only the selected set. Headless `--install --yes` plans every pending
-  update.
-- **Supersedence.** A selected update is dropped from the install plan when
-  another selected update lists its id in `SupersededUpdateIDs`. Titles are not
-  parsed as versions.
-- **Download and install queues.** Up to three downloads at once, smallest
-  `MaxDownloadSize` first (ties keep plan order). Each download or install uses
-  its own WUA session. One installer runs at a time, after that package's
-  download succeeds. A failed download does not enter the install queue. A
-  non-extension package installs before an extension (title or driver class
-  contains `extension`, ASCII case-insensitive); same rank keeps the earlier
-  plan index. A successful install that requires reboot stops further installs;
-  remaining packages fail with `Install stopped because a reboot is required`.
-- **History tab.** `h` or Tab opens History. The first open (and `r` while
-  that tab is active) reads WUA `IUpdateSearcher::QueryHistory` on a
-  background thread: total count, then up to 200 newest events in pages of
-  50. Rows are kept when `IUpdateHistoryEntry2::Categories` includes the
-  Drivers category GUID (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a
-  category name containing `driver` (ASCII, case-insensitive), or when
-  `UpdateIdentity.UpdateID` matches a driver from one offline
-  `IUpdateSearcher::Search("IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'")`
-  call, or when `ClientApplicationID` equals the ID axle-tui sets on its
-  `IUpdateSession` (axle-tui only installs drivers). Titles are not used to
-  classify. If that catalog search fails, the tab keeps category matches
-  and axle-tui-client rows, and reports the failure in the status line.   `IUpdateHistoryEntry` has no `Type='Driver'` field. List headers: Date,
-  Status, Driver. Date is local (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
-  or shown with a ` UTC` suffix if conversion fails; list stamps drop seconds
-  and the year when it is the current year, padded to a fixed width; details
-  keep `YYYY-MM-DD HH:MM:SS`). Status is a fixed-width column with a centered
-  one-cell result glyph (`✓` succeeded, `!` succeeded with errors, `✗` failed, `⊘`
-  aborted, `…` in progress, `·` otherwise). Driver is the title (HRESULT hex
-  prefix on Failed). The History footer has a short glyph legend. History Details
-  still shows the full `OperationResultCode` text and HRESULT. Loading, empty (`No driver
-  updates in Windows Update history`), and COM error states are shown; COM
-  errors do not crash the TUI. `u` or Tab returns to Updates.
-- **Progress.** The TUI shows per-item queue status (queued, downloading,
-  installing, success, failed) and a progress gauge while installing. Headless
-  install prints the same events to stderr.
-- **Operation log.** During TUI installs, events are appended to `ops.log`
-  (see [Logs and troubleshooting](#logs-and-troubleshooting)). Headless install
+### Scan and install
+
+- **Catalog scan.** Finds pending hardware drivers through Windows Update.
+  Pending packages are listed separately from drivers already waiting on a
+  reboot.
+- **Selection.** Toggle individual drivers or select all in the TUI, then
+  install only that set. Headless `--install --yes` plans every pending update.
+- **Supersedence.** Drops a selected update when another selected update
+  supersedes it. Titles are not parsed as versions.
+- **Download and install.** Up to three downloads run at once; installs run
+  one at a time after that package's download succeeds, and stop when a
+  successful install needs a reboot.
+- **System Restore.** Creates one restore point before each install session.
+  `--no-restore-point` skips this. Installs are not blocked if creation fails.
+- **Trusted source.** Only official Windows Update packages, by update id —
+  not arbitrary URLs.
+
+### Track
+
+- **History.** The History tab lists past driver installs from Windows Update
+  history.
+- **Progress.** Live per-item queue status and a progress gauge while
+  installing. Headless install prints the same events to stderr.
+- **Operation log.** TUI installs append events to an operation log (see
+  [Logs and troubleshooting](#logs-and-troubleshooting)). Headless install
   does not write that file.
-- **System Restore.** Right before the download/install queue starts (TUI Enter
-  and `--install --yes`), axle-tui creates **one** restore point for the
-  session via `SRSetRestorePoint` (`srclient.dll`), description
-  `axle-tui: before driver install`. After the queue finishes it ends the
-  change; if the queue aborts it cancels that restore point. A failure,
-  disabled/unsupported System Restore, or Windows' 24-hour restore-point
-  frequency throttle is written to `ops.log` (TUI) and shown as a warning
-  (TUI session status / headless stderr). Installs are not blocked.
-  `--no-restore-point` skips this. Sequence number is logged on success.
-- **Trusted source.** Packages are downloaded and installed by WUA update id
-  through Windows Update, not from arbitrary URLs.
+
+### Automate
+
+- **Headless CLI.** Scriptable `--list` / `--install --yes`, JSON on stdout
+  with `--list --json`, and documented [exit codes](#exit-codes).
 
 ## Requirements
 
@@ -185,7 +172,8 @@ available-list and details panels when you press `h` or Tab.
    finished. History adds `— History` to the browsing title.
 2. **Available driver updates** (Updates tab) — pending catalog packages with
    `[ ]` / `[x]`. Highlighted row is the current selection. **History tab** —
-   latest driver rows from Windows Update history (see Features).
+   latest driver rows from Windows Update history (see
+   [History tab](#history-tab)).
 3. **Driver details** (Updates) — title, provider, class, and payload size
    (KB) for the highlighted row. Missing provider shows as `Microsoft / OEM`;
    missing class as `Hardware Extension`. **History details** — date, result,
@@ -299,6 +287,93 @@ cleanly.` / `No item result arrived`) is exit 1.
 These codes apply to `--install --yes` and to leaving the interactive TUI after
 an install session (`AllFinished` or a fatal error). Quitting the TUI without
 installing still exits 0.
+
+## How it works
+
+### Catalog scan
+
+Searches Windows Update (`ServerSelection` = Windows Update)
+with `IsInstalled=0 and Type='Driver'`. Pending updates are listed separately
+from staged / reboot-pending drivers (catalog reboot flags plus Windows Update
+`RebootRequired` registry values, with history used to name those IDs).
+
+### Selection
+
+In the TUI, toggle individual drivers or select all, then
+install only the selected set. Headless `--install --yes` plans every pending
+update.
+
+### Supersedence
+
+A selected update is dropped from the install plan when
+another selected update lists its id in `SupersededUpdateIDs`. Titles are not
+parsed as versions.
+
+### Download and install queues
+
+Up to three downloads at once, smallest
+`MaxDownloadSize` first (ties keep plan order). Each download or install uses
+its own WUA session. One installer runs at a time, after that package's
+download succeeds. A failed download does not enter the install queue. A
+non-extension package installs before an extension (title or driver class
+contains `extension`, ASCII case-insensitive); same rank keeps the earlier
+plan index. A successful install that requires reboot stops further installs;
+remaining packages fail with `Install stopped because a reboot is required`.
+
+### History tab
+
+`h` or Tab opens History. The first open (and `r` while
+that tab is active) reads WUA `IUpdateSearcher::QueryHistory` on a
+background thread: total count, then up to 200 newest events in pages of
+50. Rows are kept when `IUpdateHistoryEntry2::Categories` includes the
+Drivers category GUID (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a
+category name containing `driver` (ASCII, case-insensitive), or when
+`UpdateIdentity.UpdateID` matches a driver from one offline
+`IUpdateSearcher::Search("IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'")`
+call, or when `ClientApplicationID` equals the ID axle-tui sets on its
+`IUpdateSession` (axle-tui only installs drivers). Titles are not used to
+classify. If that catalog search fails, the tab keeps category matches
+and axle-tui-client rows, and reports the failure in the status line.
+`IUpdateHistoryEntry` has no `Type='Driver'` field. List headers: Date,
+Status, Driver. Date is local (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
+or shown with a ` UTC` suffix if conversion fails; list stamps drop seconds
+and the year when it is the current year, padded to a fixed width; details
+keep `YYYY-MM-DD HH:MM:SS`). Status is a fixed-width column with a centered
+one-cell result glyph (`✓` succeeded, `!` succeeded with errors, `✗` failed, `⊘`
+aborted, `…` in progress, `·` otherwise). Driver is the title (HRESULT hex
+prefix on Failed). The History footer has a short glyph legend. History Details
+still shows the full `OperationResultCode` text and HRESULT. Loading, empty (`No driver
+updates in Windows Update history`), and COM error states are shown; COM
+errors do not crash the TUI. `u` or Tab returns to Updates.
+
+### Progress
+
+The TUI shows per-item queue status (queued, downloading,
+installing, success, failed) and a progress gauge while installing. Headless
+install prints the same events to stderr.
+
+### Operation log
+
+During TUI installs, events are appended to `ops.log`
+(see [Logs and troubleshooting](#logs-and-troubleshooting)). Headless install
+does not write that file.
+
+### System Restore
+
+Right before the download/install queue starts (TUI Enter
+and `--install --yes`), axle-tui creates **one** restore point for the
+session via `SRSetRestorePoint` (`srclient.dll`), description
+`axle-tui: before driver install`. After the queue finishes it ends the
+change; if the queue aborts it cancels that restore point. A failure,
+disabled/unsupported System Restore, or Windows' 24-hour restore-point
+frequency throttle is written to `ops.log` (TUI) and shown as a warning
+(TUI session status / headless stderr). Installs are not blocked.
+`--no-restore-point` skips this. Sequence number is logged on success.
+
+### Trusted source
+
+Packages are downloaded and installed by WUA update id
+through Windows Update, not from arbitrary URLs.
 
 ## Safety
 
