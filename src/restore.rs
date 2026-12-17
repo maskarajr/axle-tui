@@ -1,6 +1,6 @@
 //! One System Restore point per install session.
 //!
-//! `windows` 0.62.2 exposes `SRSetRestorePointW` in `Win32::System::Restore`
+//! `windows` 0.101 exposes `SRSetRestorePointW` in `Win32::System::Restore`
 //! (`BEGIN_SYSTEM_CHANGE`, `END_SYSTEM_CHANGE`, `DEVICE_DRIVER_INSTALL`,
 //! `CANCELLED_OPERATION`). WMI `SystemRestore.CreateRestorePoint` is not in
 //! that crate surface without a separate WMI COM stack, so this module calls
