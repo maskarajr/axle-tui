@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+### Docs
+
+- scannable features list ([#23](https://github.com/maskarajr/axle-tui/pull/23)) by @maskarajr
+
+### Dependencies
+
+- migrate windows crate to 0.101 ([#24](https://github.com/maskarajr/axle-tui/pull/24)) by @maskarajr
+
 ## [0.3.0] - 2026-12-17
 
 ### Features
@@ -101,7 +111,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Terminal text from driver titles is sanitized.
 
-[Unreleased]: https://github.com/maskarajr/axle-tui/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/maskarajr/axle-tui/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/maskarajr/axle-tui/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/maskarajr/axle-tui/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maskarajr/axle-tui/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/maskarajr/axle-tui/releases/tag/v0.1.0
