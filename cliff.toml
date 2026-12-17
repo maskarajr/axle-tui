@@ -1,4 +1,5 @@
-# git-cliff ~ configuration file
+# Grouping / 0.x bump contract (notes are rendered by scripts/release-notes.py
+# from first-parent merged PRs, not per commit).
 # https://git-cliff.org/docs/configuration
 
 [changelog]

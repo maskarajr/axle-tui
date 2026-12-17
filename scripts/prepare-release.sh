@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# Bump crate version, splice git-cliff notes into CHANGELOG, print VERSION/TAG.
-# Env: INPUT_VERSION (optional X.Y.Z). Requires git-cliff, cargo, python3.
+# Bump crate version, splice merged-PR notes into CHANGELOG, print VERSION/TAG.
+# Env: INPUT_VERSION (optional X.Y.Z). Requires cargo, python3.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-if ! command -v git-cliff >/dev/null 2>&1; then
-  echo "error: git-cliff is required" >&2
-  exit 1
-fi
 if ! command -v cargo >/dev/null 2>&1; then
   echo "error: cargo is required" >&2
   exit 1
@@ -34,7 +30,7 @@ RAW="${RAW#v}"
 if [[ -n "$RAW" ]]; then
   VERSION="$RAW"
 else
-  VERSION="$(GIT_CLIFF_OFFLINE=true git cliff --bumped-version | tr -d '[:space:]')"
+  VERSION="$(python3 scripts/release-notes.py --bumped-version | tr -d '[:space:]')"
   VERSION="${VERSION#v}"
 fi
 
@@ -138,7 +134,7 @@ PY
 cargo metadata --locked --no-deps --format-version 1 >/dev/null
 
 SECTION="$(mktemp)"
-git cliff --unreleased --tag "$TAG" --strip all >"$SECTION"
+python3 scripts/release-notes.py --section "$VERSION" >"$SECTION"
 
 python3 - "$VERSION" "$TAG" "$SECTION" <<'PY'
 from pathlib import Path

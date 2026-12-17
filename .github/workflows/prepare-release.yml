@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: X.Y.Z (empty = git-cliff --bumped-version)
+        description: X.Y.Z (empty = bump from merged PR types)
         required: false
         default: ""
         type: string
@@ -40,11 +40,6 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
-
-      - name: Install git-cliff
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: git-cliff
 
       - name: Bump version and changelog
         id: prep
@@ -86,7 +81,7 @@ jobs:
             '## What changed' \
             '' \
             '- Cargo.toml / Cargo.lock package version' \
-            '- CHANGELOG dated section from git-cliff (plus any leftover Unreleased bullets)' \
+            '- CHANGELOG dated section from merged PRs (plus any leftover Unreleased bullets)' \
             '' \
             '## After merge' \
             '' \

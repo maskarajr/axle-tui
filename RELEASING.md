@@ -3,7 +3,7 @@
 Three steps. Do not push a tag until the release PR is merged.
 
 1. On `main`, run **Prepare release** (`prepare-release.yml`) in Actions.
-   Leave `version` empty to use `git-cliff --bumped-version`, or pass `X.Y.Z`.
+   Leave `version` empty to bump from merged PR types, or pass `X.Y.Z`.
    That opens (or updates) `chore(release): vX.Y.Z` with Cargo.toml,
    Cargo.lock, and a dated CHANGELOG section.
 2. Merge that PR.
@@ -21,8 +21,8 @@ Dispatch it from `main`.
 
 ## Bump rules (0.y.z)
 
-git-cliff: `features_always_bump_minor = true`,
-`breaking_always_bump_major = false`.
+From merged PR titles (`scripts/release-notes.py`): `feat` always bumps
+minor; breaking does **not** bump major while the version is 0.y.z.
 
 - `feat` → minor
 - breaking → minor (does not jump to 1.0.0)
@@ -32,10 +32,11 @@ Override with the workflow `version` input (`1.2.3`, no `v`).
 
 ## Changelog source
 
-Feature PRs do **not** edit CHANGELOG. Titles (conventional commits / merged
-PRs) feed git-cliff. The first 0.3.0 prepare keeps leftover hand-written
-`## [Unreleased]` bullets under **Previously documented** so they are not
-dropped.
+Feature PRs do **not** edit CHANGELOG. One entry per merged PR (title,
+`(#N)`, `@author`), grouped by conventional type. Dependabot / dependency
+bumps go under Dependencies. Commits that reached `main` without a PR use
+their subject. Skip `chore(release)` PRs. The first 0.3.0 prepare keeps leftover
+hand-written `## [Unreleased]` bullets under **Previously documented**.
 
 ## Failures and reruns
 
