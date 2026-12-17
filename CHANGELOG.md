@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- History list rows use a one-cell result glyph (`✔` / `⚠` / `✖` / `⊘`) plus a footer legend; the details panel still shows the full result text and HRESULT.
 - README rewritten as a public usage reference (TUI, CLI flags, exit codes, install paths).
 - Dual-licensed as MIT OR Apache-2.0 (`LICENSE-MIT` and `LICENSE-APACHE`).
 

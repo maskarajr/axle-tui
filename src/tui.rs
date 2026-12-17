@@ -1,5 +1,8 @@
 use crate::exit::{ExitStatus, from_tui_session};
-use crate::history::{HISTORY_MAX_SCAN, HistoryRow, format_history_line};
+use crate::history::{
+    HISTORY_MAX_SCAN, HISTORY_RESULT_LEGEND, HistoryResultTone, HistoryRow, format_history_line,
+    history_result_mark,
+};
 use crate::sanitize::sanitize_terminal_text;
 use crate::session::{self, Job, QueueItem, Session};
 use crate::wua::{
@@ -186,6 +189,78 @@ fn history_detail_lines(state: &HistoryState, selected: Option<usize>) -> Vec<Li
             }
         }
     }
+}
+
+fn history_tone_color(tone: HistoryResultTone) -> Color {
+    match tone {
+        HistoryResultTone::Green => Color::Green,
+        HistoryResultTone::Yellow => Color::Yellow,
+        HistoryResultTone::Red => Color::Red,
+        HistoryResultTone::Magenta => Color::Magenta,
+        HistoryResultTone::Cyan => Color::Cyan,
+        HistoryResultTone::Gray => Color::DarkGray,
+    }
+}
+
+fn history_list_item(row: &HistoryRow, selected: bool) -> ListItem<'static> {
+    let (glyph, tone) = history_result_mark(row.result_code);
+    let rest_style = if selected {
+        Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
+    let date = sanitize_terminal_text(&row.date_local);
+    let title = sanitize_terminal_text(&row.title);
+    let mut spans = vec![
+        Span::styled(date, rest_style),
+        Span::raw("  "),
+        Span::styled(
+            glyph,
+            Style::default()
+                .fg(history_tone_color(tone))
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+    ];
+    if let Some(hr) = &row.hresult_hex {
+        spans.push(Span::styled(sanitize_terminal_text(hr), rest_style));
+        spans.push(Span::raw("  "));
+    }
+    spans.push(Span::styled(title, rest_style));
+    ListItem::new(Line::from(spans))
+}
+
+fn history_legend_line() -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            " ✔",
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" ok  ", Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            "⚠",
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" errors  ", Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            "✖",
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" failed  ", Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            "⊘",
+            Style::default()
+                .fg(Color::Magenta)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" aborted", Style::default().fg(Color::DarkGray)),
+    ])
 }
 
 fn start_history_fetch(tx: &mpsc::Sender<Result<DriverHistory, String>>) {
@@ -403,6 +478,11 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
         }
 
         terminal.draw(|f| {
+            let footer_h = if tab == MainTab::History && !matches!(state, AppState::Installing) {
+                5
+            } else {
+                4
+            };
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
@@ -410,7 +490,7 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                     Constraint::Min(8),
                     Constraint::Length(6),
                     Constraint::Length(7),
-                    Constraint::Length(4),
+                    Constraint::Length(footer_h),
                 ])
                 .split(f.area());
 
@@ -502,15 +582,7 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                             .iter()
                             .enumerate()
                             .map(|(i, row)| {
-                                let style = if history_list_state.selected() == Some(i) {
-                                    Style::default()
-                                        .fg(Color::Yellow)
-                                        .add_modifier(Modifier::BOLD)
-                                } else {
-                                    Style::default()
-                                };
-                                ListItem::new(sanitize_terminal_text(&format_history_line(row)))
-                                    .style(style)
+                                history_list_item(row, history_list_state.selected() == Some(i))
                             })
                             .collect();
                         let list = List::new(items)
@@ -779,16 +851,27 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                 };
 
                 let safe_status = sanitize_terminal_text(&status_msg);
-                let footer_lines = vec![
-                    Line::from(vec![
-                        Span::styled(" ● Status: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                        Span::styled(safe_status, Style::default().fg(Color::White)),
-                    ]),
-                    Line::from(vec![
-                        Span::styled(" ► Navigation: ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
-                        Span::styled(nav_guide, Style::default().fg(Color::DarkGray)),
-                    ]),
-                ];
+                let mut footer_lines = vec![Line::from(vec![
+                    Span::styled(
+                        " ● Status: ",
+                        Style::default()
+                            .fg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(safe_status, Style::default().fg(Color::White)),
+                ])];
+                if tab == MainTab::History {
+                    footer_lines.push(history_legend_line());
+                }
+                footer_lines.push(Line::from(vec![
+                    Span::styled(
+                        " ► Navigation: ",
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(nav_guide, Style::default().fg(Color::DarkGray)),
+                ]));
 
                 let footer = Paragraph::new(footer_lines).block(Block::default().borders(Borders::ALL));
                 f.render_widget(footer, chunks[4]);
@@ -1136,12 +1219,37 @@ mod tests {
             date_local: "2023-01-01 00:00:00".into(),
             title: "Intel Display".into(),
             result: "Failed".into(),
+            result_code: 4,
             hresult_hex: Some("0x80070005".into()),
         };
-        let ready = history_detail_lines(&HistoryState::Ready(vec![row]), Some(0));
+        let ready = history_detail_lines(&HistoryState::Ready(vec![row.clone()]), Some(0));
         let text: String = ready.iter().map(ToString::to_string).collect();
         assert!(text.contains("2023-01-01 00:00:00"));
+        assert!(text.contains("Failed"));
         assert!(text.contains("0x80070005"));
         assert!(text.contains("Intel Display"));
+        assert!(!text.contains("✖"));
+        assert_eq!(
+            format_history_line(&row),
+            "2023-01-01 00:00:00  ✖  0x80070005  Intel Display"
+        );
+        let _ = history_list_item(&row, false);
+        let legend = history_legend_line().to_string();
+        assert!(legend.contains("ok"));
+        assert!(legend.contains("failed"));
+        assert!(HISTORY_RESULT_LEGEND.contains("✔ ok"));
+    }
+
+    #[test]
+    fn history_glyphs_are_unicode_width_one() {
+        use unicode_width::UnicodeWidthStr;
+        for code in [0, 1, 2, 3, 4, 5, 99] {
+            let (glyph, _) = history_result_mark(code);
+            assert_eq!(
+                UnicodeWidthStr::width(glyph),
+                1,
+                "glyph {glyph:?} code {code}"
+            );
+        }
     }
 }

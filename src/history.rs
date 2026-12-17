@@ -39,11 +39,22 @@ pub struct CivilTime {
     pub second: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryResultTone {
+    Green,
+    Yellow,
+    Red,
+    Magenta,
+    Cyan,
+    Gray,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
     pub date_local: String,
     pub title: String,
     pub result: String,
+    pub result_code: i32,
     pub hresult_hex: Option<String>,
 }
 
@@ -59,6 +70,20 @@ pub fn history_result_text(result_code: i32) -> &'static str {
         _ => "Unknown",
     }
 }
+
+/// Single-cell list glyph and tone. No U+FE0F (emoji presentation).
+pub fn history_result_mark(result_code: i32) -> (&'static str, HistoryResultTone) {
+    match result_code {
+        2 => ("✔", HistoryResultTone::Green),
+        3 => ("⚠", HistoryResultTone::Yellow),
+        4 => ("✖", HistoryResultTone::Red),
+        5 => ("⊘", HistoryResultTone::Magenta),
+        1 => ("…", HistoryResultTone::Cyan),
+        _ => ("·", HistoryResultTone::Gray),
+    }
+}
+
+pub const HISTORY_RESULT_LEGEND: &str = "✔ ok  ⚠ errors  ✖ failed  ⊘ aborted";
 
 /// Keep driver history only: Drivers category GUID or a category name that
 /// contains `driver` (ASCII, case-insensitive). Title heuristics are not used.
@@ -83,9 +108,10 @@ pub fn is_driver_history_entry(
 }
 
 pub fn format_history_line(row: &HistoryRow) -> String {
+    let (glyph, _) = history_result_mark(row.result_code);
     match &row.hresult_hex {
-        Some(hr) => format!("{}  {}  {}  {}", row.date_local, row.result, hr, row.title),
-        None => format!("{}  {}  {}", row.date_local, row.result, row.title),
+        Some(hr) => format!("{}  {}  {}  {}", row.date_local, glyph, hr, row.title),
+        None => format!("{}  {}  {}", row.date_local, glyph, row.title),
     }
 }
 
@@ -131,6 +157,7 @@ pub fn history_rows_formatted(
                 date_local: format_date(entry.ole_date),
                 title: entry.title,
                 result: history_result_text(entry.result_code).to_string(),
+                result_code: entry.result_code,
                 hresult_hex: failed.then(|| format!("0x{:08X}", entry.hresult as u32)),
             };
             (entry.ole_date, row)
@@ -248,6 +275,28 @@ mod tests {
         assert_eq!(history_result_text(4), "Failed");
         assert_eq!(history_result_text(5), "Aborted");
         assert_eq!(history_result_text(99), "Unknown");
+    }
+
+    #[test]
+    fn result_mark_is_single_cell_text_glyph() {
+        let cases = [
+            (2, "✔", HistoryResultTone::Green),
+            (3, "⚠", HistoryResultTone::Yellow),
+            (4, "✖", HistoryResultTone::Red),
+            (5, "⊘", HistoryResultTone::Magenta),
+            (1, "…", HistoryResultTone::Cyan),
+            (0, "·", HistoryResultTone::Gray),
+            (99, "·", HistoryResultTone::Gray),
+        ];
+        for (code, glyph, tone) in cases {
+            let (got, got_tone) = history_result_mark(code);
+            assert_eq!(got, glyph);
+            assert_eq!(got_tone, tone);
+            assert_eq!(got.chars().count(), 1);
+            assert!(!got.contains('\u{fe0f}'));
+        }
+        assert!(HISTORY_RESULT_LEGEND.contains("✔ ok"));
+        assert!(HISTORY_RESULT_LEGEND.contains("✖ failed"));
     }
 
     #[test]
@@ -413,7 +462,11 @@ mod tests {
         assert_eq!(rows[1].hresult_hex, None);
         assert_eq!(
             format_history_line(&rows[0]),
-            "1970-01-02 12:00:00  Failed  0x80070005  newer failed"
+            "1970-01-02 12:00:00  ✖  0x80070005  newer failed"
+        );
+        assert_eq!(
+            format_history_line(&rows[1]),
+            "1970-01-01 00:00:00  ✔  older"
         );
     }
 
