@@ -211,7 +211,7 @@ fn history_list_item(row: &HistoryRow, selected: bool) -> ListItem<'static> {
     } else {
         Style::default()
     };
-    let date = sanitize_terminal_text(&row.date_local);
+    let date = sanitize_terminal_text(&row.date_list);
     let title = sanitize_terminal_text(&row.title);
     let mut spans = vec![
         Span::styled(date, rest_style),
@@ -235,21 +235,21 @@ fn history_list_item(row: &HistoryRow, selected: bool) -> ListItem<'static> {
 fn history_legend_line() -> Line<'static> {
     Line::from(vec![
         Span::styled(
-            " ✔",
+            " ✓",
             Style::default()
                 .fg(Color::Green)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(" ok  ", Style::default().fg(Color::DarkGray)),
         Span::styled(
-            "⚠",
+            "!",
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(" errors  ", Style::default().fg(Color::DarkGray)),
         Span::styled(
-            "✖",
+            "✗",
             Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
         ),
         Span::styled(" failed  ", Style::default().fg(Color::DarkGray)),
@@ -839,7 +839,7 @@ pub async fn run_tui() -> Result<ExitStatus, Box<dyn Error>> {
                 let nav_guide = match (tab, &state) {
                     (MainTab::History, AppState::Installing) => "[q] Exit",
                     (MainTab::History, _) => {
-                        "[u] Updates  •  [j/k] Move  •  [r] Reload history  •  [q] Exit"
+                        "[u] Updates  •  [↑/↓] Move  •  [r] Reload history  •  [q] Exit"
                     }
                     (MainTab::Updates, AppState::Browsing) => {
                         "[h] History  •  [Space] Toggle  •  [a] Select All  •  [Enter] Install  •  [r] Refresh  •  [q] Exit"
@@ -1217,6 +1217,7 @@ mod tests {
         assert_eq!(failed[0].to_string(), "History could not be read.");
         let row = HistoryRow {
             date_local: "2023-01-01 00:00:00".into(),
+            date_list: "2023-01-01 00:00".into(),
             title: "Intel Display".into(),
             result: "Failed".into(),
             result_code: 4,
@@ -1228,16 +1229,17 @@ mod tests {
         assert!(text.contains("Failed"));
         assert!(text.contains("0x80070005"));
         assert!(text.contains("Intel Display"));
-        assert!(!text.contains("✖"));
+        assert!(!text.contains("✗"));
         assert_eq!(
             format_history_line(&row),
-            "2023-01-01 00:00:00  ✖  0x80070005  Intel Display"
+            "2023-01-01 00:00  ✗  0x80070005  Intel Display"
         );
         let _ = history_list_item(&row, false);
         let legend = history_legend_line().to_string();
-        assert!(legend.contains("ok"));
-        assert!(legend.contains("failed"));
-        assert!(HISTORY_RESULT_LEGEND.contains("✔ ok"));
+        assert!(legend.contains("✓ ok"));
+        assert!(legend.contains("! errors"));
+        assert!(legend.contains("✗ failed"));
+        assert!(HISTORY_RESULT_LEGEND.contains("✓ ok"));
     }
 
     #[test]

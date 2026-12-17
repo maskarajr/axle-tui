@@ -52,6 +52,7 @@ pub enum HistoryResultTone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
     pub date_local: String,
+    pub date_list: String,
     pub title: String,
     pub result: String,
     pub result_code: i32,
@@ -71,19 +72,23 @@ pub fn history_result_text(result_code: i32) -> &'static str {
     }
 }
 
-/// Single-cell list glyph and tone. No U+FE0F (emoji presentation).
+/// Single-cell list glyph and tone. Text presentation only (no U+2714/U+2716/U+26A0).
 pub fn history_result_mark(result_code: i32) -> (&'static str, HistoryResultTone) {
     match result_code {
-        2 => ("✔", HistoryResultTone::Green),
-        3 => ("⚠", HistoryResultTone::Yellow),
-        4 => ("✖", HistoryResultTone::Red),
+        2 => ("✓", HistoryResultTone::Green),
+        3 => ("!", HistoryResultTone::Yellow),
+        4 => ("✗", HistoryResultTone::Red),
         5 => ("⊘", HistoryResultTone::Magenta),
         1 => ("…", HistoryResultTone::Cyan),
         _ => ("·", HistoryResultTone::Gray),
     }
 }
 
-pub const HISTORY_RESULT_LEGEND: &str = "✔ ok  ⚠ errors  ✖ failed  ⊘ aborted";
+pub const HISTORY_RESULT_LEGEND: &str = "✓ ok  ! errors  ✗ failed  ⊘ aborted";
+pub const HISTORY_LIST_DATE_WIDTH: usize = 16;
+const MONTH_ABBR: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// Keep driver history only: Drivers category GUID or a category name that
 /// contains `driver` (ASCII, case-insensitive). Title heuristics are not used.
@@ -110,8 +115,8 @@ pub fn is_driver_history_entry(
 pub fn format_history_line(row: &HistoryRow) -> String {
     let (glyph, _) = history_result_mark(row.result_code);
     match &row.hresult_hex {
-        Some(hr) => format!("{}  {}  {}  {}", row.date_local, glyph, hr, row.title),
-        None => format!("{}  {}  {}", row.date_local, glyph, row.title),
+        Some(hr) => format!("{}  {}  {}  {}", row.date_list, glyph, hr, row.title),
+        None => format!("{}  {}  {}", row.date_list, glyph, row.title),
     }
 }
 
@@ -120,6 +125,64 @@ pub fn format_civil(civil: CivilTime) -> String {
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
         civil.year, civil.month, civil.day, civil.hour, civil.minute, civil.second
     )
+}
+
+fn pad_list_date(raw: &str) -> String {
+    format!("{raw:<HISTORY_LIST_DATE_WIDTH$}")
+}
+
+/// Compact list stamp. Same year as `current_year` drops the year; older years keep `YYYY-MM-DD HH:MM`. Always width 16. No clock read.
+pub fn format_history_list_date(civil: CivilTime, current_year: i32) -> String {
+    let raw = if civil.year == current_year {
+        let mon = MONTH_ABBR
+            .get(civil.month.saturating_sub(1) as usize)
+            .copied()
+            .unwrap_or("???");
+        format!(
+            "{mon} {:02} {:02}:{:02}",
+            civil.day, civil.hour, civil.minute
+        )
+    } else {
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}",
+            civil.year, civil.month, civil.day, civil.hour, civil.minute
+        )
+    };
+    pad_list_date(&raw)
+}
+
+pub fn compact_history_list_date(stamp: &str, current_year: i32) -> String {
+    match parse_civil_stamp(stamp) {
+        Some(civil) => format_history_list_date(civil, current_year),
+        None => pad_list_date("unknown"),
+    }
+}
+
+fn parse_civil_stamp(stamp: &str) -> Option<CivilTime> {
+    let s = stamp.strip_suffix(" UTC").unwrap_or(stamp).trim();
+    let (date, time) = s.split_once(' ')?;
+    let mut d = date.split('-');
+    let year = d.next()?.parse().ok()?;
+    let month = d.next()?.parse().ok()?;
+    let day = d.next()?.parse().ok()?;
+    if d.next().is_some() {
+        return None;
+    }
+    let mut t = time.split(':');
+    let hour = t.next()?.parse().ok()?;
+    let minute = t.next()?.parse().ok()?;
+    let second = t.next()?.parse().ok()?;
+    if t.next().is_some() {
+        return None;
+    }
+    Some(CivilTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    })
 }
 
 /// OLE DATE as UTC civil time, then shift by a fixed offset (seconds east of UTC).
@@ -137,8 +200,9 @@ pub fn format_ole_utc_suffix(ole: f64) -> Option<String> {
 pub fn history_rows(
     entries: impl IntoIterator<Item = RawHistoryEntry>,
     known_driver_ids: &HashSet<String>,
+    current_year: i32,
 ) -> Vec<HistoryRow> {
-    history_rows_formatted(entries, known_driver_ids, |ole| {
+    history_rows_formatted(entries, known_driver_ids, current_year, |ole| {
         format_ole_with_offset(ole, 0).unwrap_or_else(|| String::from("unknown"))
     })
 }
@@ -146,6 +210,7 @@ pub fn history_rows(
 pub fn history_rows_formatted(
     entries: impl IntoIterator<Item = RawHistoryEntry>,
     known_driver_ids: &HashSet<String>,
+    current_year: i32,
     format_date: impl Fn(f64) -> String,
 ) -> Vec<HistoryRow> {
     let mut items: Vec<(f64, HistoryRow)> = entries
@@ -153,8 +218,11 @@ pub fn history_rows_formatted(
         .filter(|entry| is_driver_history_entry(entry, known_driver_ids))
         .map(|entry| {
             let failed = entry.result_code == 4;
+            let date_local = format_date(entry.ole_date);
+            let date_list = compact_history_list_date(&date_local, current_year);
             let row = HistoryRow {
-                date_local: format_date(entry.ole_date),
+                date_local,
+                date_list,
                 title: entry.title,
                 result: history_result_text(entry.result_code).to_string(),
                 result_code: entry.result_code,
@@ -280,9 +348,9 @@ mod tests {
     #[test]
     fn result_mark_is_single_cell_text_glyph() {
         let cases = [
-            (2, "✔", HistoryResultTone::Green),
-            (3, "⚠", HistoryResultTone::Yellow),
-            (4, "✖", HistoryResultTone::Red),
+            (2, "✓", HistoryResultTone::Green),
+            (3, "!", HistoryResultTone::Yellow),
+            (4, "✗", HistoryResultTone::Red),
             (5, "⊘", HistoryResultTone::Magenta),
             (1, "…", HistoryResultTone::Cyan),
             (0, "·", HistoryResultTone::Gray),
@@ -295,8 +363,9 @@ mod tests {
             assert_eq!(got.chars().count(), 1);
             assert!(!got.contains('\u{fe0f}'));
         }
-        assert!(HISTORY_RESULT_LEGEND.contains("✔ ok"));
-        assert!(HISTORY_RESULT_LEGEND.contains("✖ failed"));
+        assert!(HISTORY_RESULT_LEGEND.contains("✓ ok"));
+        assert!(HISTORY_RESULT_LEGEND.contains("! errors"));
+        assert!(HISTORY_RESULT_LEGEND.contains("✗ failed"));
     }
 
     #[test]
@@ -328,6 +397,7 @@ mod tests {
                 ),
             ],
             &none_known(),
+            2026,
         );
         assert!(rows.is_empty());
     }
@@ -346,6 +416,7 @@ mod tests {
                 "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
             )],
             &known,
+            2026,
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(
@@ -368,6 +439,7 @@ mod tests {
                 "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
             )],
             &known,
+            2026,
         );
         assert!(rows.is_empty());
     }
@@ -385,6 +457,7 @@ mod tests {
                 CLIENT_APPLICATION_ID,
             )],
             &none_known(),
+            2026,
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(
@@ -406,6 +479,7 @@ mod tests {
                 "Acquisition;setup-StartProductInstallWithOptionsAsync",
             )],
             &none_known(),
+            2026,
         );
         assert!(rows.is_empty());
     }
@@ -422,6 +496,7 @@ mod tests {
                 "not-in-catalog",
             )],
             &none_known(),
+            2026,
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "Lenovo System Driver Update (15.11.30.17)");
@@ -450,24 +525,24 @@ mod tests {
                 ),
             ],
             &none_known(),
+            2026,
         );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, "newer failed");
         assert_eq!(rows[0].date_local, "1970-01-02 12:00:00");
+        assert_eq!(rows[0].date_list, "1970-01-02 12:00");
         assert_eq!(rows[0].result, "Failed");
         assert_eq!(rows[0].hresult_hex.as_deref(), Some("0x80070005"));
         assert_eq!(rows[1].title, "older");
         assert_eq!(rows[1].date_local, "1970-01-01 00:00:00");
+        assert_eq!(rows[1].date_list, "1970-01-01 00:00");
         assert_eq!(rows[1].result, "Succeeded");
         assert_eq!(rows[1].hresult_hex, None);
         assert_eq!(
             format_history_line(&rows[0]),
-            "1970-01-02 12:00:00  ✖  0x80070005  newer failed"
+            "1970-01-02 12:00  ✗  0x80070005  newer failed"
         );
-        assert_eq!(
-            format_history_line(&rows[1]),
-            "1970-01-01 00:00:00  ✔  older"
-        );
+        assert_eq!(format_history_line(&rows[1]), "1970-01-01 00:00  ✓  older");
     }
 
     #[test]
@@ -494,7 +569,51 @@ mod tests {
         let rows = history_rows(
             [raw(f64::INFINITY, "bad date", 2, 0, drivers_cat(), "")],
             &none_known(),
+            2026,
         );
         assert_eq!(rows[0].date_local, "unknown");
+        assert_eq!(rows[0].date_list, super::pad_list_date("unknown"));
+    }
+
+    #[test]
+    fn list_date_drops_seconds_and_same_year() {
+        let this_year = CivilTime {
+            year: 2026,
+            month: 12,
+            day: 17,
+            hour: 10,
+            minute: 14,
+            second: 21,
+        };
+        let older = CivilTime {
+            year: 2025,
+            month: 10,
+            day: 26,
+            hour: 11,
+            minute: 14,
+            second: 0,
+        };
+        let same = format_history_list_date(this_year, 2026);
+        let prior = format_history_list_date(older, 2026);
+        assert_eq!(same.trim_end(), "Dec 17 10:14");
+        assert_eq!(prior, "2025-10-26 11:14");
+        assert_eq!(same.len(), HISTORY_LIST_DATE_WIDTH);
+        assert_eq!(prior.len(), HISTORY_LIST_DATE_WIDTH);
+        assert_eq!(
+            compact_history_list_date("2026-12-17 10:14:21", 2026).trim_end(),
+            "Dec 17 10:14"
+        );
+        assert_eq!(
+            compact_history_list_date("2025-10-26 11:14:00 UTC", 2026),
+            "2025-10-26 11:14"
+        );
+        let same_year_row = history_rows(
+            [raw(25569.0, "epoch", 2, 0, drivers_cat(), "")],
+            &none_known(),
+            1970,
+        );
+        assert_eq!(same_year_row[0].date_local, "1970-01-01 00:00:00");
+        assert_eq!(same_year_row[0].date_list.trim_end(), "Jan 01 00:00");
+        assert_eq!(same_year_row[0].date_list.len(), HISTORY_LIST_DATE_WIDTH);
     }
 }

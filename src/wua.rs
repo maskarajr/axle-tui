@@ -21,6 +21,7 @@ use windows::{
             Registry::{
                 HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumValueW, RegOpenKeyExW,
             },
+            SystemInformation::GetLocalTime,
             Time::SystemTimeToTzSpecificLocalTime,
             UpdateAgent::{
                 IUpdate, IUpdate2, IUpdateCollection, IUpdateHistoryEntry, IUpdateHistoryEntry2,
@@ -645,6 +646,10 @@ fn ole_date_display(ole: f64) -> String {
     format_ole_utc_suffix(ole).unwrap_or_else(|| String::from("unknown"))
 }
 
+fn local_year() -> i32 {
+    i32::from(unsafe { GetLocalTime() }.wYear)
+}
+
 #[derive(Debug, Clone)]
 pub struct DriverHistory {
     pub rows: Vec<HistoryRow>,
@@ -665,7 +670,7 @@ pub(crate) fn fetch_driver_history_com() -> windows::core::Result<DriverHistory>
             Ok(ids) => (ids, None),
             Err(err) => (HashSet::new(), Some(err.to_string())),
         };
-        let rows = history_rows_formatted(raw, &known_driver_ids, ole_date_display);
+        let rows = history_rows_formatted(raw, &known_driver_ids, local_year(), ole_date_display);
         Ok(DriverHistory {
             rows,
             scanned,
