@@ -8,6 +8,7 @@ use std::io::Write;
 
 mod cli;
 mod exit;
+mod history;
 mod restore;
 mod sanitize;
 mod session;
@@ -154,8 +155,9 @@ mod cli_flag_tests {
 
     #[test]
     fn no_restore_point_is_optional() {
-        let args = CliArgs::try_parse_from(["axle-tui", "--install", "--yes", "--no-restore-point"])
-            .expect("parse");
+        let args =
+            CliArgs::try_parse_from(["axle-tui", "--install", "--yes", "--no-restore-point"])
+                .expect("parse");
         assert!(args.install);
         assert!(args.yes);
         assert!(args.no_restore_point);

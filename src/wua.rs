@@ -1,3 +1,7 @@
+use crate::history::{
+    CLIENT_APPLICATION_ID, CivilTime, HISTORY_MAX_SCAN, HISTORY_PAGE_SIZE, HistoryRow,
+    RawHistoryEntry, format_civil, format_ole_utc_suffix, history_rows_formatted,
+};
 use crate::restore::{RestoreBegin, RestoreGuard, SrClientRestore};
 use crate::session::{DownloadSettlement, PlannedPackage, WorkQueues, install_rank};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -8,7 +12,9 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{DECIMAL, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS},
+        Foundation::{
+            DECIMAL, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, SYSTEMTIME, VARIANT_FALSE,
+        },
         System::{
             Com::{
                 CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -16,17 +22,22 @@ use windows::{
             Registry::{
                 HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumValueW, RegOpenKeyExW,
             },
+            SystemInformation::GetLocalTime,
+            Time::SystemTimeToTzSpecificLocalTime,
             UpdateAgent::{
                 IUpdate, IUpdate2, IUpdateCollection, IUpdateHistoryEntry, IUpdateHistoryEntry2,
                 IUpdateSearcher, IUpdateSession, IWindowsDriverUpdate, UpdateCollection,
                 UpdateSession, ssWindowsUpdate,
             },
+            Variant::VariantTimeToSystemTime,
         },
     },
     core::{BSTR, Interface, PWSTR, w},
 };
 
 const DRIVER_SEARCH: &str = "IsInstalled=0 and Type='Driver'";
+const DRIVER_HISTORY_CATALOG: &str =
+    "IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'";
 const DRIVER_CATEGORY_ID: &str = "ebfc9e0a-0498-422a-a9e9-7c40d25514f7";
 const CATALOG_ID_MISMATCH: &str = "Update package not found in catalog (ID mismatch)";
 
@@ -481,7 +492,7 @@ pub(crate) fn fetch_driver_state_com() -> windows::core::Result<DriverScanResult
     let _apartment = ComApartment::new()?;
     unsafe {
         let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
-        let app_id = BSTR::from("axle-tui");
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
         session.SetClientApplicationID(&app_id)?;
         let searcher = session.CreateUpdateSearcher()?;
         searcher.SetServerSelection(ssWindowsUpdate)?;
@@ -514,6 +525,167 @@ pub fn fetch_driver_state_blocking() -> DriverScanResult {
             DriverScanResult::default()
         }
     }
+}
+
+fn history_update_id(item: &IUpdateHistoryEntry) -> String {
+    unsafe { item.UpdateIdentity() }
+        .ok()
+        .and_then(|identity| unsafe { identity.UpdateID() }.ok())
+        .map(|value| value.to_string().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn collect_raw_history(
+    searcher: &IUpdateSearcher,
+) -> windows::core::Result<(Vec<RawHistoryEntry>, i32)> {
+    unsafe {
+        let history_count = searcher.GetTotalHistoryCount()?;
+        if history_count <= 0 {
+            return Ok((Vec::new(), 0));
+        }
+        let limit = history_count.min(HISTORY_MAX_SCAN);
+        let mut raw = Vec::new();
+        let mut start = 0;
+        while start < limit {
+            let take = (limit - start).min(HISTORY_PAGE_SIZE);
+            let history = searcher.QueryHistory(start, take)?;
+            let count = history.Count()?;
+            if count <= 0 {
+                break;
+            }
+            for index in 0..count {
+                let Ok(item) = history.get_Item(index) else {
+                    continue;
+                };
+                let title = item
+                    .Title()
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                let ole_date = item.Date().unwrap_or(0.0);
+                let result_code = item.ResultCode().map(|code| code.0).unwrap_or(-1);
+                let hresult = item.HResult().unwrap_or(0);
+                let categories = history_categories(&item);
+                let update_id = history_update_id(&item);
+                let client_app_id = item
+                    .ClientApplicationID()
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                raw.push(RawHistoryEntry {
+                    ole_date,
+                    title,
+                    result_code,
+                    hresult,
+                    categories,
+                    update_id,
+                    client_app_id,
+                });
+            }
+            start += count;
+            if count < take {
+                break;
+            }
+        }
+        Ok((raw, start))
+    }
+}
+
+fn collect_driver_update_ids(searcher: &IUpdateSearcher) -> windows::core::Result<HashSet<String>> {
+    unsafe {
+        searcher.SetOnline(VARIANT_FALSE)?;
+        let criteria = BSTR::from(DRIVER_HISTORY_CATALOG);
+        let found = searcher.Search(&criteria)?;
+        let updates = found.Updates()?;
+        let count = updates.Count()?;
+        let mut ids = HashSet::new();
+        for index in 0..count {
+            let Ok(update) = updates.get_Item(index) else {
+                continue;
+            };
+            let Ok(identity) = update.Identity() else {
+                continue;
+            };
+            let Ok(update_id) = identity.UpdateID() else {
+                continue;
+            };
+            let text = update_id.to_string();
+            if !text.is_empty() {
+                ids.insert(text.to_ascii_lowercase());
+            }
+        }
+        Ok(ids)
+    }
+}
+
+fn systemtime_civil(st: SYSTEMTIME) -> Option<CivilTime> {
+    let month = u32::from(st.wMonth);
+    let day = u32::from(st.wDay);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(CivilTime {
+        year: i32::from(st.wYear),
+        month,
+        day,
+        hour: u32::from(st.wHour),
+        minute: u32::from(st.wMinute),
+        second: u32::from(st.wSecond),
+    })
+}
+
+fn ole_to_local_civil(ole: f64) -> Option<CivilTime> {
+    unsafe {
+        let mut utc = SYSTEMTIME::default();
+        if VariantTimeToSystemTime(ole, &mut utc) == 0 {
+            return None;
+        }
+        let mut local = SYSTEMTIME::default();
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).ok()?;
+        systemtime_civil(local)
+    }
+}
+
+fn ole_date_display(ole: f64) -> String {
+    if let Some(local) = ole_to_local_civil(ole) {
+        return format_civil(local);
+    }
+    format_ole_utc_suffix(ole).unwrap_or_else(|| String::from("unknown"))
+}
+
+fn local_year() -> i32 {
+    i32::from(unsafe { GetLocalTime() }.wYear)
+}
+
+#[derive(Debug, Clone)]
+pub struct DriverHistory {
+    pub rows: Vec<HistoryRow>,
+    pub scanned: i32,
+    pub catalog_warning: Option<String>,
+}
+
+pub(crate) fn fetch_driver_history_com() -> windows::core::Result<DriverHistory> {
+    let _apartment = ComApartment::new()?;
+    unsafe {
+        let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_ALL)?;
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
+        session.SetClientApplicationID(&app_id)?;
+        let searcher = session.CreateUpdateSearcher()?;
+        searcher.SetServerSelection(ssWindowsUpdate)?;
+        let (raw, scanned) = collect_raw_history(&searcher)?;
+        let (known_driver_ids, catalog_warning) = match collect_driver_update_ids(&searcher) {
+            Ok(ids) => (ids, None),
+            Err(err) => (HashSet::new(), Some(err.to_string())),
+        };
+        let rows = history_rows_formatted(raw, &known_driver_ids, local_year(), ole_date_display);
+        Ok(DriverHistory {
+            rows,
+            scanned,
+            catalog_warning,
+        })
+    }
+}
+
+pub fn fetch_driver_history_blocking() -> Result<DriverHistory, String> {
+    fetch_driver_history_com().map_err(|err| err.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -576,11 +748,13 @@ fn install_finish(result_code: i32, reboot_required: bool) -> InstallFinish {
         3 => "Installed with warnings",
         4 => "Installation failed by system",
         5 => "Installation canceled",
-        other => return InstallFinish {
-            success,
-            reboot_required,
-            message: format!("Completed with code {other}"),
-        },
+        other => {
+            return InstallFinish {
+                success,
+                reboot_required,
+                message: format!("Completed with code {other}"),
+            };
+        }
     };
     InstallFinish {
         success,
@@ -595,7 +769,10 @@ fn batch_reboot_required(finishes: &[InstallFinish]) -> bool {
         .any(|finish| finish.success && finish.reboot_required)
 }
 
-fn match_update_ids(target_ids: &[impl AsRef<str>], catalog_ids: &[impl AsRef<str>]) -> Vec<CatalogMatch> {
+fn match_update_ids(
+    target_ids: &[impl AsRef<str>],
+    catalog_ids: &[impl AsRef<str>],
+) -> Vec<CatalogMatch> {
     target_ids
         .iter()
         .map(|target_id| {
@@ -609,7 +786,10 @@ fn match_update_ids(target_ids: &[impl AsRef<str>], catalog_ids: &[impl AsRef<st
         .collect()
 }
 
-fn download_one(session: &IUpdateSession, update: &IUpdate) -> windows::core::Result<Option<String>> {
+fn download_one(
+    session: &IUpdateSession,
+    update: &IUpdate,
+) -> windows::core::Result<Option<String>> {
     unsafe {
         let collection: IUpdateCollection = CoCreateInstance(&UpdateCollection, None, CLSCTX_ALL)?;
         collection.Add(update)?;
@@ -669,8 +849,14 @@ enum InstallReport {
 }
 
 enum WorkerEvent {
-    Download { index: usize, report: DownloadReport },
-    Install { index: usize, report: InstallReport },
+    Download {
+        index: usize,
+        report: DownloadReport,
+    },
+    Install {
+        index: usize,
+        report: InstallReport,
+    },
 }
 
 fn on_own_session<T>(
@@ -681,7 +867,7 @@ fn on_own_session<T>(
     unsafe {
         let session: IUpdateSession =
             CoCreateInstance(&UpdateSession, None, CLSCTX_ALL).map_err(|err| err.to_string())?;
-        let app_id = BSTR::from("axle-tui");
+        let app_id = BSTR::from(CLIENT_APPLICATION_ID);
         session
             .SetClientApplicationID(&app_id)
             .map_err(|err| err.to_string())?;
@@ -785,7 +971,10 @@ fn restore_event(note: &RestoreBegin) -> InstallEvent {
     }
 }
 
-fn install_selected_com(targets: &[InstallTarget], tx: &Sender<InstallEvent>) -> Result<(), String> {
+fn install_selected_com(
+    targets: &[InstallTarget],
+    tx: &Sender<InstallEvent>,
+) -> Result<(), String> {
     let packages = targets
         .iter()
         .map(|target| PlannedPackage {
@@ -842,7 +1031,10 @@ fn install_selected_com(targets: &[InstallTarget], tx: &Sender<InstallEvent>) ->
             continue;
         }
 
-        match event_rx.recv().map_err(|_| String::from("install workers stopped"))? {
+        match event_rx
+            .recv()
+            .map_err(|_| String::from("install workers stopped"))?
+        {
             WorkerEvent::Download { index, report } => {
                 let (success, message) = match report {
                     DownloadReport::Ready => (true, None),
@@ -934,10 +1126,7 @@ mod tests {
         assert_eq!(message, "Download failed: Failed (4)");
         assert!(!message.to_ascii_lowercase().contains("admin"));
         let with_hr = download_failure_message(4, Some(0x8007_0005u32 as i32)).expect("hr");
-        assert_eq!(
-            with_hr,
-            "Download failed: Failed (4) HRESULT 0x80070005"
-        );
+        assert_eq!(with_hr, "Download failed: Failed (4) HRESULT 0x80070005");
         assert!(!with_hr.to_ascii_lowercase().contains("admin"));
         assert_eq!(
             download_failure_message(0, None).as_deref(),
@@ -973,7 +1162,10 @@ mod tests {
 
     #[test]
     fn missing_update_id_leaves_other_ids_matched() {
-        let matched = match_update_ids(&["missing-id", "Present-ID", "also-missing"], &["present-id"]);
+        let matched = match_update_ids(
+            &["missing-id", "Present-ID", "also-missing"],
+            &["present-id"],
+        );
         assert_eq!(
             matched,
             vec![

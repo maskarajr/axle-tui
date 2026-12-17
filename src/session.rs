@@ -291,8 +291,8 @@ impl WorkQueues {
         if self.halt_installs {
             return false;
         }
-        let download_room = self.download_active.len() < DOWNLOAD_SLOT_LIMIT
-            && !self.download_waiting.is_empty();
+        let download_room =
+            self.download_active.len() < DOWNLOAD_SLOT_LIMIT && !self.download_waiting.is_empty();
         let install_room = !self.install_busy && !self.install_ready.is_empty();
         download_room || install_room
     }
@@ -618,7 +618,10 @@ mod tests {
         assert!(queues.take_downloads().is_empty());
         assert_eq!(queues.complete_download(4, true), DownloadSettlement::Ready);
         assert_eq!(queues.take_downloads(), vec![3]);
-        assert_eq!(queues.complete_download(1, false), DownloadSettlement::Failed);
+        assert_eq!(
+            queues.complete_download(1, false),
+            DownloadSettlement::Failed
+        );
         assert_eq!(queues.take_downloads(), vec![0]);
         assert_eq!(queues.take_install(), Some(4));
     }
@@ -640,10 +643,8 @@ mod tests {
     fn ready_extension_waits_behind_ready_display() {
         let display = "Intel Corporation Display Driver Update (32.0.101.7088)";
         let extension = "Intel Corporation Extension Driver Update (32.0.101.7088)";
-        let mut queues = ready_queues(&[
-            (extension, Some("Extension")),
-            (display, Some("Display")),
-        ]);
+        let mut queues =
+            ready_queues(&[(extension, Some("Extension")), (display, Some("Display"))]);
         assert_eq!(queues.take_install(), Some(1));
 
         let mut class_ranked = ready_queues(&[
@@ -659,8 +660,14 @@ mod tests {
     #[test]
     fn reboot_stops_the_next_ready_install() {
         let mut queues = ready_queues(&[
-            ("Intel Corporation Display Driver Update (32.0.101.7088)", Some("Display")),
-            ("Intel Corporation Display Driver Update (32.0.101.6790)", Some("Display")),
+            (
+                "Intel Corporation Display Driver Update (32.0.101.7088)",
+                Some("Display"),
+            ),
+            (
+                "Intel Corporation Display Driver Update (32.0.101.6790)",
+                Some("Display"),
+            ),
         ]);
         assert_eq!(queues.take_install(), Some(0));
         let halt = queues
@@ -686,10 +693,7 @@ mod tests {
         ]);
         let started = queues.take_downloads();
         assert_eq!(started, vec![0, 1]);
-        assert_eq!(
-            queues.complete_download(0, true),
-            DownloadSettlement::Ready
-        );
+        assert_eq!(queues.complete_download(0, true), DownloadSettlement::Ready);
         assert_eq!(queues.take_install(), Some(0));
         let halt = queues
             .complete_install(0, true, true)
@@ -734,10 +738,7 @@ mod tests {
             }],
         );
 
-        assert_eq!(
-            session.status_text,
-            "Restore point created (sequence 42)."
-        );
+        assert_eq!(session.status_text, "Restore point created (sequence 42).");
         assert_eq!(session.queue[0].status, DriverInstallStatus::Queued);
     }
 

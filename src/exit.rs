@@ -1,4 +1,4 @@
-use crate::session::{Finish, Session, INSTALL_STOPPED_FOR_REBOOT};
+use crate::session::{Finish, INSTALL_STOPPED_FOR_REBOOT, Session};
 use crate::wua::DriverInstallStatus;
 
 /// Process exit codes for the axle-tui CLI.
@@ -31,7 +31,10 @@ fn is_install_failure(status: &DriverInstallStatus) -> bool {
 }
 
 pub fn from_session(session: &Session) -> ExitStatus {
-    let any_failed = session.queue.iter().any(|item| is_install_failure(&item.status));
+    let any_failed = session
+        .queue
+        .iter()
+        .any(|item| is_install_failure(&item.status));
     match session.finish.as_ref() {
         Some(Finish {
             clean: true,
@@ -190,7 +193,9 @@ mod tests {
     fn tui_failed_install_session_is_exit_one() {
         assert_eq!(
             from_tui_session(Some(&session(
-                vec![item(DriverInstallStatus::Failed(String::from("download failed")))],
+                vec![item(DriverInstallStatus::Failed(String::from(
+                    "download failed"
+                )))],
                 Some(Finish {
                     reboot_required: false,
                     clean: false,

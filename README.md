@@ -48,6 +48,28 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
   contains `extension`, ASCII case-insensitive); same rank keeps the earlier
   plan index. A successful install that requires reboot stops further installs;
   remaining packages fail with `Install stopped because a reboot is required`.
+- **History tab.** `h` or Tab opens History. The first open (and `r` while
+  that tab is active) reads WUA `IUpdateSearcher::QueryHistory` on a
+  background thread: total count, then up to 200 newest events in pages of
+  50. Rows are kept when `IUpdateHistoryEntry2::Categories` includes the
+  Drivers category GUID (`ebfc9e0a-0498-422a-a9e9-7c40d25514f7`) or a
+  category name containing `driver` (ASCII, case-insensitive), or when
+  `UpdateIdentity.UpdateID` matches a driver from one offline
+  `IUpdateSearcher::Search("IsInstalled=1 and Type='Driver' or IsInstalled=0 and Type='Driver'")`
+  call, or when `ClientApplicationID` equals the ID axle-tui sets on its
+  `IUpdateSession` (axle-tui only installs drivers). Titles are not used to
+  classify. If that catalog search fails, the tab keeps category matches
+  and axle-tui-client rows, and reports the failure in the status line.   `IUpdateHistoryEntry` has no `Type='Driver'` field. List headers: Date,
+  Status, Driver. Date is local (OLE `Date` is UTC; converted with `SystemTimeToTzSpecificLocalTime`,
+  or shown with a ` UTC` suffix if conversion fails; list stamps drop seconds
+  and the year when it is the current year, padded to a fixed width; details
+  keep `YYYY-MM-DD HH:MM:SS`). Status is a fixed-width column with a centered
+  one-cell result glyph (`✓` succeeded, `!` succeeded with errors, `✗` failed, `⊘`
+  aborted, `…` in progress, `·` otherwise). Driver is the title (HRESULT hex
+  prefix on Failed). The History footer has a short glyph legend. History Details
+  still shows the full `OperationResultCode` text and HRESULT. Loading, empty (`No driver
+  updates in Windows Update history`), and COM error states are shown; COM
+  errors do not crash the TUI. `u` or Tab returns to Updates.
 - **Progress.** The TUI shows per-item queue status (queued, downloading,
   installing, success, failed) and a progress gauge while installing. Headless
   install prints the same events to stderr.
@@ -156,15 +178,18 @@ passed.
 
 ### Interactive TUI
 
-One screen, five panels (there are no separate tabs):
+One screen, five panels. **Updates** is the default; **History** replaces the
+available-list and details panels when you press `h` or Tab.
 
 1. **Session status** — scanning, browsing, installing (inputs locked), or
-   finished.
-2. **Available driver updates** — pending catalog packages with `[ ]` / `[x]`.
-   Highlighted row is the current selection.
-3. **Driver details** — title, provider, class, and payload size (KB) for the
-   highlighted row. Missing provider shows as `Microsoft / OEM`; missing class
-   as `Hardware Extension`.
+   finished. History adds `— History` to the browsing title.
+2. **Available driver updates** (Updates tab) — pending catalog packages with
+   `[ ]` / `[x]`. Highlighted row is the current selection. **History tab** —
+   latest driver rows from Windows Update history (see Features).
+3. **Driver details** (Updates) — title, provider, class, and payload size
+   (KB) for the highlighted row. Missing provider shows as `Microsoft / OEM`;
+   missing class as `Hardware Extension`. **History details** — date, result,
+   title, and HRESULT when Failed.
 4. **Staged / reboot pending (read-only)** — drivers already waiting on a
    reboot. They are not selectable for install.
 5. **Installation queue** — live status for the current plan. Empty until you
@@ -178,15 +203,17 @@ finish you can press `r` to scan again.
 
 ### Key bindings
 
-| Key | Browsing | Installing | Finished / scanning |
-| --- | --- | --- | --- |
-| `j` / Down | Next driver | Next driver | Next driver |
-| `k` / Up | Previous driver | Previous driver | Previous driver |
-| Space | Toggle highlight | — | — |
-| `a` | Select all, or clear all if every row is selected | — | — |
-| Enter | Plan and install selected drivers | — | — |
-| `r` | Rescan catalog (clears the queue) | — | Rescan catalog (clears the queue) |
-| `q` / Esc | Quit | — | Quit |
+| Key | Updates (browsing) | History | Installing | Finished / scanning |
+| --- | --- | --- | --- | --- |
+| `h` / Tab | Open History (loads once, lazily) | Tab returns to Updates | — | Open History |
+| `u` | — | Updates tab | — | — |
+| `j` / Down | Next driver | Next history row | Next driver | Next driver (Updates) |
+| `k` / Up | Previous driver | Previous history row | Previous driver | Previous driver (Updates) |
+| Space | Toggle highlight | — | — | — |
+| `a` | Select all, or clear all if every row is selected | — | — | — |
+| Enter | Plan and install selected drivers | — | — | — |
+| `r` | Rescan catalog (clears the queue) | Reload history | — | Rescan catalog (clears the queue) |
+| `q` / Esc | Quit | Quit | — | Quit |
 
 Lists wrap from last to first. Enter does nothing if the plan is empty (nothing
 selected, or every selected id is superseded by another selected update).

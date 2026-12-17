@@ -28,9 +28,16 @@ type SrSetRestorePointW =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreBegin {
-    Created { sequence: i64 },
-    Skipped { sequence: Option<i64>, message: String },
-    Failed { message: String },
+    Created {
+        sequence: i64,
+    },
+    Skipped {
+        sequence: Option<i64>,
+        message: String,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 pub trait RestorePointApi {
@@ -77,8 +84,7 @@ impl<'a> RestoreGuard<'a> {
     }
 
     fn complete(&mut self, aborted: bool) {
-        if let (Some(api), Some(RestoreBegin::Created { sequence })) =
-            (self.api, self.begin.take())
+        if let (Some(api), Some(RestoreBegin::Created { sequence })) = (self.api, self.begin.take())
         {
             api.end(sequence, aborted);
         }
@@ -114,8 +120,7 @@ fn set_restore_point(
     let mut status = STATEMGRSTATUS::default();
     let ok = unsafe { sr_set(&info, &mut status) }.as_bool();
     let nstatus = unsafe { std::ptr::addr_of!(status.nStatus).read_unaligned() };
-    let returned_sequence =
-        unsafe { std::ptr::addr_of!(status.llSequenceNumber).read_unaligned() };
+    let returned_sequence = unsafe { std::ptr::addr_of!(status.llSequenceNumber).read_unaligned() };
 
     if closing {
         return RestoreBegin::Created {
@@ -246,7 +251,10 @@ mod tests {
         let guard = RestoreGuard::start(Some(&api));
         assert!(matches!(
             guard.note(),
-            Some(RestoreBegin::Skipped { sequence: Some(7), .. })
+            Some(RestoreBegin::Skipped {
+                sequence: Some(7),
+                ..
+            })
         ));
         guard.finish(false);
         assert_eq!(api.ends.get(), 0);
@@ -284,7 +292,10 @@ mod tests {
     #[test]
     fn classify_service_disabled_is_skipped() {
         let result = classify_begin(false, ERROR_SERVICE_DISABLED, 0);
-        assert!(matches!(result, RestoreBegin::Skipped { sequence: None, .. }));
+        assert!(matches!(
+            result,
+            RestoreBegin::Skipped { sequence: None, .. }
+        ));
     }
 
     #[test]
